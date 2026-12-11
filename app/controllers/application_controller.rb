@@ -26,7 +26,7 @@ class ApplicationController < ActionController::Base
   def delete_attachment
     delete_file = ActiveStorage::Attachment.find(params[:id])
     delete_file.purge
-    redirect_back(fallback_location: request.referer)
+    redirect_back(fallback_location: root_path, status: :see_other)
   end
   
   private
@@ -131,11 +131,10 @@ end
       @checkout = Checkout.find_by(id: session[:checkout_id]) unless @checkout
     end
 
-    # Create checkout only if we still don't have one
-    if @checkout.nil?
-      @checkout = Checkout.create
-      session[:checkout_id] = @checkout.id
-    end
+    # Anonymous visitors get an unsaved checkout; it is written to the database only when
+    # something is added to it (see persist_checkout!). Creating a row on every page view
+    # meant every cookieless bot request left an empty checkout behind.
+    @checkout ||= Checkout.new
 
     # Handle user assignment efficiently
     if user_signed_in?
@@ -145,7 +144,9 @@ end
       if user_checkout.present?
         Rails.logger.info "************************************ session[:merge_checkouts]: #{session[:merge_checkouts]}"
         Rails.logger.info "************************************ User has existing checkout with ID: #{user_checkout.id}"
-        if session[:merge_checkouts] && @checkout.id != user_checkout.id
+        # An unsaved session checkout has nothing to merge. Its nil id must never reach
+        # merge_checkouts, which deletes requestables by checkout_id.
+        if session[:merge_checkouts] && @checkout.persisted? && @checkout.id != user_checkout.id
           merge_checkouts(@checkout, user_checkout)
           session.delete(:merge_checkouts)
           # Reload user_checkout to reflect merged requestables
@@ -156,8 +157,17 @@ end
       elsif @checkout.user_id != current_user.id
         # Assign current checkout to user using update for efficiency
         @checkout.update(user_id: current_user.id)
+        session[:checkout_id] = @checkout.id
       end
     end
+  end
+
+  # Call before adding anything to @checkout.
+  def persist_checkout!
+    return if @checkout.persisted?
+
+    @checkout.save!
+    session[:checkout_id] = @checkout.id
   end
 
   def set_checkout_active_count
