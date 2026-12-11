@@ -4,7 +4,7 @@ class CheckoutController < ApplicationController
   def show
     @render_checkout = false
     alert = checkout_availability
-    @checkout.reload
+    @checkout.reload if @checkout.persisted?
     set_active_requestables
     set_saved_requestables
     flash.now[:alert] = alert + " preparation(s) are no longer available and have been removed from Checkout." if alert.present?
@@ -12,6 +12,7 @@ class CheckoutController < ApplicationController
 
   def add
     @preparation = Preparation.find(params[:id])
+    persist_checkout!
     @checkout.requestables.create(preparation: @preparation, count: 1, item_id: @preparation.item_id, preparation_type: 
       @preparation.prep_type, item_name: @preparation.item.name, collection: @preparation.item.collection.division)
 
