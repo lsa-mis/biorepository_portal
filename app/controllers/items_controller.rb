@@ -10,7 +10,7 @@ class ItemsController < ApplicationController
   EXPORT_LIMIT = 5
   EXPORT_LIMIT_WINDOW = 10.minutes
   rate_limit to: EXPORT_LIMIT, within: EXPORT_LIMIT_WINDOW, only: :export_to_csv, name: "export_to_csv",
-             with: -> { render plain: "Too many downloads. Please wait a few minutes and try again.", status: :too_many_requests }
+             with: :render_429
 
   # GET /items/1 or /items/1.json
   def show

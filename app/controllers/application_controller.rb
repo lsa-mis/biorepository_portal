@@ -44,7 +44,17 @@ class ApplicationController < ActionController::Base
       format.html { render 'errors/not_found', status: :not_found, layout: 'error' }
       format.json { render json: { error: 'Not Found' }, status: :not_found }
     end
-   
+
+  end
+
+  # Used by rate_limit (e.g. ItemsController#export_to_csv).
+  def render_429
+    respond_to do |format|
+      format.html { render 'errors/too_many_requests', status: :too_many_requests, layout: 'error' }
+      format.json { render json: { error: 'Too Many Requests' }, status: :too_many_requests }
+      # The CSV export link requests .csv; answer with the HTML error page instead of raising UnknownFormat.
+      format.any { render 'errors/too_many_requests', status: :too_many_requests, layout: 'error', formats: [:html], content_type: 'text/html' }
+    end
   end
 
 def prosopite_scan

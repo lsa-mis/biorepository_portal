@@ -99,6 +99,8 @@ RSpec.describe "Bot traffic hardening", type: :request do
       get export_to_csv_path(format: :csv)
       expect(response).to have_http_status(:too_many_requests)
       expect(response.body).to include("Too many downloads")
+      expect(response.media_type).to eq("text/html")
+      expect(response.body).to include("Please wait a few minutes and try again.")
     end
 
     it "counts each IP separately" do
