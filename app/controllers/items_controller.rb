@@ -1,8 +1,16 @@
 class ItemsController < ApplicationController
   include ActiveFiltersHelper
   include SearchGroupings
+  include BotDetection
   skip_before_action :authenticate_user!, only: [ :show, :search, :quick_search, :export_to_csv ]
   before_action :set_item, only: [ :show ]
+
+  # A full export streams every item, so it is the most expensive public page.
+  # Limited per IP; behind Cloudflare this relies on cloudflare-rails for the real IP.
+  EXPORT_LIMIT = 5
+  EXPORT_LIMIT_WINDOW = 10.minutes
+  rate_limit to: EXPORT_LIMIT, within: EXPORT_LIMIT_WINDOW, only: :export_to_csv, name: "export_to_csv",
+             with: -> { render plain: "Too many downloads. Please wait a few minutes and try again.", status: :too_many_requests }
 
   # GET /items/1 or /items/1.json
   def show
@@ -27,7 +35,8 @@ class ItemsController < ApplicationController
     setup_dynamic_fields
     @active_filters = format_active_filters(dynamic_fields: @dynamic_fields)
     
-    if @active_filters.present?
+    # Bot searches would fill search_statistics and skew the Search Statistics report.
+    if @active_filters.present? && !likely_bot_request?
       save_filters_to_statistic(@active_filters)
     end
     
