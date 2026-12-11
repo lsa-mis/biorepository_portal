@@ -76,12 +76,12 @@ gem 'groupdate', '>= 6.8'
 
 group :development, :test do
   # See https://guides.rubyonrails.org/debugging_rails_applications.html#debugging-with-the-debug-gem
-  gem "debug", platforms: %i[ mri windows ]
+  gem "debug", platforms: %i[ mri windows ], require: "debug/prelude"
   gem 'dotenv-rails'
   gem 'rspec-rails', '~> 8.0.0'
   gem 'factory_bot_rails'
   gem 'capybara', '~> 3.40'
-  gem 'webdrivers', '= 5.3.0'
+  gem 'selenium-webdriver', '~> 4.11' # 4.11+ includes Selenium Manager, which downloads the matching chromedriver
   gem 'pry'
   gem 'pundit-matchers', '~> 3.1', '>= 3.1.2'
   gem 'brakeman', '~> 8.0', require: false
