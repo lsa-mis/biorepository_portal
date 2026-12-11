@@ -25,18 +25,36 @@ class ApplicationController < ActionController::Base
 
   def delete_attachment
     delete_file = ActiveStorage::Attachment.find(params[:id])
+    # Only the owner may delete attachments on their own loan or collection answers.
+    raise Pundit::NotAuthorizedError unless own_answer_attachment?(delete_file)
+
     delete_file.purge
-    redirect_back(fallback_location: request.referer)
+    redirect_back(fallback_location: root_path, status: :see_other)
   end
   
   private
+
+  def own_answer_attachment?(attachment)
+    owner = attachment.record
+    (owner.is_a?(LoanAnswer) || owner.is_a?(CollectionAnswer)) && owner.user_id == current_user&.id
+  end
 
   def render_404
     respond_to do |format|
       format.html { render 'errors/not_found', status: :not_found, layout: 'error' }
       format.json { render json: { error: 'Not Found' }, status: :not_found }
     end
-   
+
+  end
+
+  # Used by rate_limit (e.g. ItemsController#export_to_csv).
+  def render_429
+    respond_to do |format|
+      format.html { render 'errors/too_many_requests', status: :too_many_requests, layout: 'error' }
+      format.json { render json: { error: 'Too Many Requests' }, status: :too_many_requests }
+      # The CSV export link requests .csv; answer with the HTML error page instead of raising UnknownFormat.
+      format.any { render 'errors/too_many_requests', status: :too_many_requests, layout: 'error', formats: [:html], content_type: 'text/html' }
+    end
   end
 
 def prosopite_scan
@@ -102,7 +120,8 @@ end
 
   def user_not_authorized
     flash[:alert] = "You are not authorized to perform this action."
-    redirect_to(collections_path)
+    # 303 so a refused DELETE/PATCH is followed with a GET, not repeated against collections_path.
+    redirect_to(collections_path, status: :see_other)
   end
 
   def after_sign_in_path_for(resource)
@@ -131,11 +150,10 @@ end
       @checkout = Checkout.find_by(id: session[:checkout_id]) unless @checkout
     end
 
-    # Create checkout only if we still don't have one
-    if @checkout.nil?
-      @checkout = Checkout.create
-      session[:checkout_id] = @checkout.id
-    end
+    # Anonymous visitors get an unsaved checkout; it is written to the database only when
+    # something is added to it (see persist_checkout!). Creating a row on every page view
+    # meant every cookieless bot request left an empty checkout behind.
+    @checkout ||= Checkout.new
 
     # Handle user assignment efficiently
     if user_signed_in?
@@ -145,7 +163,9 @@ end
       if user_checkout.present?
         Rails.logger.info "************************************ session[:merge_checkouts]: #{session[:merge_checkouts]}"
         Rails.logger.info "************************************ User has existing checkout with ID: #{user_checkout.id}"
-        if session[:merge_checkouts] && @checkout.id != user_checkout.id
+        # An unsaved session checkout has nothing to merge. Its nil id must never reach
+        # merge_checkouts, which deletes requestables by checkout_id.
+        if session[:merge_checkouts] && @checkout.persisted? && @checkout.id != user_checkout.id
           merge_checkouts(@checkout, user_checkout)
           session.delete(:merge_checkouts)
           # Reload user_checkout to reflect merged requestables
@@ -156,8 +176,17 @@ end
       elsif @checkout.user_id != current_user.id
         # Assign current checkout to user using update for efficiency
         @checkout.update(user_id: current_user.id)
+        session[:checkout_id] = @checkout.id
       end
     end
+  end
+
+  # Call before adding anything to @checkout.
+  def persist_checkout!
+    return if @checkout.persisted?
+
+    @checkout.save!
+    session[:checkout_id] = @checkout.id
   end
 
   def set_checkout_active_count
