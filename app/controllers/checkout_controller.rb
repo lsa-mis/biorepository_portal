@@ -88,12 +88,16 @@ class CheckoutController < ApplicationController
 
   def remove
     authorize @checkout if current_user
-    Requestable.find(params[:id])&.destroy
+    # Scoped to this visitor's checkout, so nobody can remove items from another cart by id.
+    if @checkout.requestables.find_by(id: params[:id])&.destroy
+      flash.now[:notice] = "Preparation removed from checkout."
+    else
+      flash.now[:alert] = "No matching preparation found in checkout."
+    end
     @checkout.requestables.reload # Reload the association to reflect the destroyed record
     set_active_requestables
     set_saved_requestables
     set_checkout_active_count
-    flash.now[:notice] = "Preparation removed from checkout."
     respond_to do |format|
       format.turbo_stream do
         render turbo_stream: [turbo_stream.replace('checkout',
@@ -194,11 +198,14 @@ class CheckoutController < ApplicationController
 
   def remove_unavailable
     authorize @checkout if current_user
-    Unavailable.find(params[:id])&.destroy
+    if @checkout.unavailables.find_by(id: params[:id])&.destroy
+      flash.now[:notice] = "Item removed from checkout."
+    else
+      flash.now[:alert] = "No matching item found in checkout."
+    end
     @checkout.unavailables.reload  # Reload the association to reflect the destroyed record
     set_active_requestables
     set_saved_requestables
-    flash.now[:notice] = "Item removed from checkout."
     respond_to do |format|
       format.turbo_stream do
         render turbo_stream: [turbo_stream.replace('checkout',
@@ -211,11 +218,14 @@ class CheckoutController < ApplicationController
 
   def remove_no_longer_available
     authorize @checkout if current_user
-    NoLongerAvailable.find(params[:id])&.destroy
+    if @checkout.no_longer_availables.find_by(id: params[:id])&.destroy
+      flash.now[:notice] = "Item removed from checkout."
+    else
+      flash.now[:alert] = "No matching item found in checkout."
+    end
     @checkout.no_longer_availables.reload  # Reload the association to reflect the destroyed record
     set_active_requestables
     set_saved_requestables
-    flash.now[:notice] = "Item removed from checkout."
     respond_to do |format|
       format.turbo_stream do
         render turbo_stream: [turbo_stream.replace('checkout',

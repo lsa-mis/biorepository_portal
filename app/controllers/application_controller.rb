@@ -25,11 +25,19 @@ class ApplicationController < ActionController::Base
 
   def delete_attachment
     delete_file = ActiveStorage::Attachment.find(params[:id])
+    # Only the owner may delete attachments on their own loan or collection answers.
+    raise Pundit::NotAuthorizedError unless own_answer_attachment?(delete_file)
+
     delete_file.purge
     redirect_back(fallback_location: root_path, status: :see_other)
   end
   
   private
+
+  def own_answer_attachment?(attachment)
+    owner = attachment.record
+    (owner.is_a?(LoanAnswer) || owner.is_a?(CollectionAnswer)) && owner.user_id == current_user&.id
+  end
 
   def render_404
     respond_to do |format|
@@ -102,7 +110,8 @@ end
 
   def user_not_authorized
     flash[:alert] = "You are not authorized to perform this action."
-    redirect_to(collections_path)
+    # 303 so a refused DELETE/PATCH is followed with a GET, not repeated against collections_path.
+    redirect_to(collections_path, status: :see_other)
   end
 
   def after_sign_in_path_for(resource)
