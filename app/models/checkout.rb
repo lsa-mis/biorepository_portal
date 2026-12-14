@@ -25,4 +25,16 @@ class Checkout < ApplicationRecord
 
   belongs_to :user, optional: true
 
+  # Locks checkout rows (FOR UPDATE, in id order) before their entries change, so the
+  # lock order matches AnonymousCheckoutPurger: checkout first, then entries. Call it
+  # inside the transaction that changes the entries. See CheckoutEntry.
+  def self.lock_for_entry_changes(ids)
+    ids = Array(ids).compact.uniq.sort
+    return if ids.empty?
+
+    raise "Checkout.lock_for_entry_changes must run inside a transaction" unless connection.transaction_open?
+
+    where(id: ids).order(:id).lock.pluck(:id)
+  end
+
 end

@@ -20,5 +20,6 @@
 #  fk_rails_...  (checkout_id => checkouts.id)
 #
 class NoLongerAvailable < ApplicationRecord
-  belongs_to :checkout
+  # belongs_to :checkout, touch: true, plus checkout-first locking. See CheckoutEntry.
+  include CheckoutEntry
 end
