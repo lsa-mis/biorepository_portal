@@ -20,5 +20,7 @@
 #  fk_rails_...  (checkout_id => checkouts.id)
 #
 class NoLongerAvailable < ApplicationRecord
-  belongs_to :checkout
+  # touch: bumps checkouts.updated_at, which AnonymousCheckoutPurger uses as the
+  # cart's last activity.
+  belongs_to :checkout, touch: true
 end

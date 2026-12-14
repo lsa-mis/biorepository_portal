@@ -5,9 +5,9 @@
 # new anonymous checkouts only appear when a visitor adds something to the cart.
 #
 # Expiry is based on the cart's last activity, not its age: a visitor who keeps one
-# browser session for weeks and adds items today must keep the cart. Requestable
-# touches its checkout, so checkouts.updated_at moves whenever an item is added,
-# changed or removed.
+# browser session for weeks and adds items today must keep the cart. Requestable,
+# Unavailable and NoLongerAvailable touch their checkout, so checkouts.updated_at
+# moves whenever a cart entry is added, changed or removed.
 #
 # - Empty anonymous checkouts are deleted after EMPTY_AFTER without activity.
 # - Anonymous checkouts with items are deleted after ABANDONED_AFTER without activity.
@@ -16,6 +16,8 @@ class AnonymousCheckoutPurger
   EMPTY_AFTER = 1.day
   ABANDONED_AFTER = 30.days
   BATCH_SIZE = 5_000
+  # Cart rows that touch their checkout. Each one counts as cart activity.
+  CART_ENTRY_MODELS = [Requestable, Unavailable, NoLongerAvailable].freeze
 
   def self.call(now: Time.current)
     new(now).call
@@ -44,11 +46,12 @@ class AnonymousCheckoutPurger
     inactive_since(@now - ABANDONED_AFTER)
   end
 
-  # No checkout change and no cart-item change since the cutoff. The requestable check
-  # also covers carts edited before Requestable started touching its checkout.
+  # No checkout change and no cart-entry change since the cutoff. The cart-entry
+  # checks also cover carts edited before these models started touching their checkout.
   def inactive_since(cutoff)
-    anonymous.where(updated_at: ...cutoff)
-             .where.not(id: Requestable.where(updated_at: cutoff..).select(:checkout_id))
+    CART_ENTRY_MODELS.reduce(anonymous.where(updated_at: ...cutoff)) do |scope, model|
+      scope.where.not(id: model.where(updated_at: cutoff..).select(:checkout_id))
+    end
   end
 
   def purge(scope)

@@ -81,6 +81,55 @@ RSpec.describe AnonymousCheckoutPurger do
     expect(cart.reload.updated_at).to be_within(1.second).of(now - 1.hour)
   end
 
+  it "keeps a long-lived cart that had an unavailable entry removed recently" do
+    cart = at(45.days) { create_checkout }
+    first, second = at(40.days) { Array.new(2) { cart.unavailables.create!(item: item, preparation_type: "x") } }
+    at(1.hour) { first.destroy }
+
+    purge
+    expect(Checkout.exists?(cart.id)).to be(true)
+    expect(Unavailable.exists?(second.id)).to be(true)
+  end
+
+  it "keeps a long-lived cart that had a no-longer-available entry removed recently" do
+    cart = at(45.days) { create_checkout }
+    first, second = at(40.days) { Array.new(2) { cart.no_longer_availables.create!(item_name: "x") } }
+    at(1.hour) { first.destroy }
+
+    purge
+    expect(Checkout.exists?(cart.id)).to be(true)
+    expect(NoLongerAvailable.exists?(second.id)).to be(true)
+  end
+
+  it "keeps a cart whose unavailable or no-longer-available entry changed recently even if the checkout row was never touched" do
+    # Carts edited before these models touched their checkout.
+    unavailable_cart = at(45.days) { create_checkout.tap { |c| c.unavailables.create!(item: item) } }
+    gone_cart = at(45.days) { create_checkout.tap { |c| c.no_longer_availables.create!(item_name: "x") } }
+    [unavailable_cart, gone_cart].each { |c| c.update_column(:updated_at, now - 45.days) }
+    at(1.day) do
+      unavailable_cart.unavailables.first.update_column(:updated_at, Time.current)
+      gone_cart.no_longer_availables.first.update_column(:updated_at, Time.current)
+    end
+
+    purge
+    expect(Checkout.exists?(unavailable_cart.id)).to be(true)
+    expect(Checkout.exists?(gone_cart.id)).to be(true)
+  end
+
+  it "still deletes abandoned carts that hold only unavailable entries" do
+    cart = at(31.days) do
+      create_checkout.tap do |c|
+        c.unavailables.create!(item: item)
+        c.no_longer_availables.create!(item_name: "x")
+      end
+    end
+
+    purge
+    expect(Checkout.exists?(cart.id)).to be(false)
+    expect(Unavailable.where(checkout_id: cart.id)).to be_empty
+    expect(NoLongerAvailable.where(checkout_id: cart.id)).to be_empty
+  end
+
   it "never touches checkouts that belong to a user" do
     user_checkout = at(400.days) { create_checkout(user: FactoryBot.create(:user)).tap { |c| add_item(c) } }
 

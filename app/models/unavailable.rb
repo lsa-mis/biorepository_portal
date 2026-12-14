@@ -22,5 +22,7 @@
 #
 class Unavailable < ApplicationRecord
   belongs_to :item, optional: true
-  belongs_to :checkout
+  # touch: bumps checkouts.updated_at, which AnonymousCheckoutPurger uses as the
+  # cart's last activity.
+  belongs_to :checkout, touch: true
 end
