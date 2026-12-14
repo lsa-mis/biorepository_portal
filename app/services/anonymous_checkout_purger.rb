@@ -57,16 +57,37 @@ class AnonymousCheckoutPurger
   def purge(scope)
     deleted = 0
     loop do
-      ids = scope.limit(BATCH_SIZE).pluck(:id)
-      break if ids.empty?
+      batch = purge_batch(scope)
+      break if batch.nil?
 
-      Checkout.transaction do
-        Requestable.where(checkout_id: ids).delete_all
-        Unavailable.where(checkout_id: ids).delete_all
-        NoLongerAvailable.where(checkout_id: ids).delete_all
-        deleted += Checkout.where(id: ids).delete_all
-      end
+      deleted += batch
     end
     deleted
+  end
+
+  # Deletes one batch. Returns the number of checkouts deleted, or nil when no
+  # candidates are left.
+  #
+  # Candidates are locked before anything is deleted. While a checkout row is locked,
+  # a sign-in can't assign it to a user, a cart entry can't touch it, and no entry can
+  # be inserted for it, because the foreign key check needs a lock on the row too.
+  # SKIP LOCKED leaves rows that a request is changing right now for a later run.
+  #
+  # The second query re-checks eligibility for the locked rows. In READ COMMITTED it
+  # sees everything committed before the locks were taken, including entry changes
+  # the first query's subqueries missed.
+  def purge_batch(scope)
+    Checkout.transaction do
+      locked_ids = scope.limit(BATCH_SIZE).lock("FOR UPDATE OF checkouts SKIP LOCKED").pluck(:id)
+      next nil if locked_ids.empty?
+
+      ids = scope.where(id: locked_ids).pluck(:id)
+      next 0 if ids.empty?
+
+      Requestable.where(checkout_id: ids).delete_all
+      Unavailable.where(checkout_id: ids).delete_all
+      NoLongerAvailable.where(checkout_id: ids).delete_all
+      Checkout.where(id: ids).delete_all
+    end
   end
 end
