@@ -31,9 +31,8 @@
 class Requestable < ApplicationRecord
   belongs_to :preparation, optional: true
   belongs_to :item, optional: true
-  # touch: adding, changing or removing a cart item bumps checkouts.updated_at,
-  # which AnonymousCheckoutPurger uses as the cart's last activity.
-  belongs_to :checkout, touch: true
+  # belongs_to :checkout, touch: true, plus checkout-first locking. See CheckoutEntry.
+  include CheckoutEntry
 
   # Items the user moved out of the active cart into "Saved for Later."
   scope :saved_for_later, -> { where(saved_for_later: true) }

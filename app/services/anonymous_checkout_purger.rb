@@ -73,6 +73,10 @@ class AnonymousCheckoutPurger
   # be inserted for it, because the foreign key check needs a lock on the row too.
   # SKIP LOCKED leaves rows that a request is changing right now for a later run.
   #
+  # Locking checkouts before deleting their entries is the app-wide lock order (see
+  # CheckoutEntry). Entry updates and destroys lock their checkout first too, so they
+  # wait for this batch instead of deadlocking with it.
+  #
   # The second query re-checks eligibility for the locked rows. In READ COMMITTED it
   # sees everything committed before the locks were taken, including entry changes
   # the first query's subqueries missed.

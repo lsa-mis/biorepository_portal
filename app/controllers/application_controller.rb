@@ -260,6 +260,8 @@ end
     # IMPORTANT: Delete all requestables first, then destroy the checkout
     begin
       ActiveRecord::Base.transaction do
+        # Checkout first, then entries: same lock order as AnonymousCheckoutPurger.
+        Checkout.lock_for_entry_changes(session_checkout.id)
         Requestable.where(checkout_id: session_checkout.id).delete_all
         session_checkout.destroy
       end
