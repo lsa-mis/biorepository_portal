@@ -4,9 +4,13 @@
 # so production has a large backlog of empty anonymous checkouts. After this change,
 # new anonymous checkouts only appear when a visitor adds something to the cart.
 #
-# - Empty anonymous checkouts are deleted after EMPTY_AFTER.
-# - Anonymous checkouts with items are deleted after ABANDONED_AFTER. The session cookie
-#   has no expiry and ends with the browser session, so a cart this old is abandoned.
+# Expiry is based on the cart's last activity, not its age: a visitor who keeps one
+# browser session for weeks and adds items today must keep the cart. Requestable
+# touches its checkout, so checkouts.updated_at moves whenever an item is added,
+# changed or removed.
+#
+# - Empty anonymous checkouts are deleted after EMPTY_AFTER without activity.
+# - Anonymous checkouts with items are deleted after ABANDONED_AFTER without activity.
 #   Anonymous visitors can't send loan requests, so nothing else refers to these rows.
 class AnonymousCheckoutPurger
   EMPTY_AFTER = 1.day
@@ -32,12 +36,19 @@ class AnonymousCheckoutPurger
   end
 
   def empty_checkouts
-    anonymous.where(created_at: ...(@now - EMPTY_AFTER))
-             .where.missing(:requestables, :unavailables, :no_longer_availables)
+    inactive_since(@now - EMPTY_AFTER)
+      .where.missing(:requestables, :unavailables, :no_longer_availables)
   end
 
   def abandoned_checkouts
-    anonymous.where(created_at: ...(@now - ABANDONED_AFTER))
+    inactive_since(@now - ABANDONED_AFTER)
+  end
+
+  # No checkout change and no cart-item change since the cutoff. The requestable check
+  # also covers carts edited before Requestable started touching its checkout.
+  def inactive_since(cutoff)
+    anonymous.where(updated_at: ...cutoff)
+             .where.not(id: Requestable.where(updated_at: cutoff..).select(:checkout_id))
   end
 
   def purge(scope)
