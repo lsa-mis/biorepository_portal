@@ -1,5 +1,4 @@
 class LoanRequestsController < ApplicationController
-  before_action :set_redirection_url
 
   def show
     @loan_request = LoanRequest.find(params[:id])

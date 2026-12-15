@@ -10,6 +10,7 @@ class ApplicationController < ActionController::Base
 
   # Only allow modern browsers supporting webp images, web push, badges, import maps, CSS nesting, and CSS :has.
   # allow_browser versions: :modern
+  before_action :store_return_location, if: :storable_return_location?
   before_action :authenticate_user!
   before_action :set_render_checkout
   before_action :initialize_checkout, unless: :skip_checkout_initialization?
@@ -124,12 +125,10 @@ end
     redirect_to(collections_path, status: :see_other)
   end
 
+  # Back to the last page the visitor opened before signing in (see store_return_location).
+  # Devise keeps it in the visitor's own session and returns only its path.
   def after_sign_in_path_for(resource)
-    if $baseURL.present?
-      $baseURL
-    else
-      root_path
-    end
+    stored_location_for(resource) || root_path
   end
 
   def set_render_checkout
@@ -167,6 +166,17 @@ end
 
     render "errors/sign_in_for_more_results", layout: "error", status: :forbidden,
                                                formats: [:html], content_type: "text/html"
+  end
+
+  # Use as a before_action on features too expensive to offer to anonymous visitors
+  # (and so to scrapers). Answers HTML with a redirect to sign in, JSON with 401.
+  def require_sign_in!(message)
+    return if user_signed_in?
+
+    respond_to do |format|
+      format.json { render json: { error: message }, status: :unauthorized }
+      format.any { redirect_to new_user_session_path, alert: message, status: :see_other }
+    end
   end
 
   def listing_variant?
@@ -281,10 +291,19 @@ end
     @q = Item.ransack(params[:q])
   end
 
-  def set_redirection_url
-    unless user_signed_in?
-      $baseURL = request.fullpath
-    end
+  # Remember the page a signed-out visitor is on, so signing in returns there.
+  # Pages that need sign-in are remembered by Devise itself when it redirects to sign in.
+  def store_return_location
+    store_location_for(:user, request.fullpath)
+  end
+
+  # Full pages only: not JSON, CSV, Turbo Stream or Turbo Frame requests, nor the sign-in pages.
+  # Very long search URLs are skipped, so they can't overflow the 4 KB session cookie.
+  MAX_RETURN_LOCATION_LENGTH = 1500
+
+  def storable_return_location?
+    request.get? && request.format.html? && !request.xhr? && !turbo_frame_request? &&
+      !devise_controller? && !user_signed_in? && request.fullpath.length <= MAX_RETURN_LOCATION_LENGTH
   end
 
   def log_postgres_global_session_stats

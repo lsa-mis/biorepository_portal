@@ -1,5 +1,4 @@
 class InformationRequestsController < ApplicationController
-  before_action :set_redirection_url
 
   def show_modal
     @information_request = InformationRequest.find(params[:id])
