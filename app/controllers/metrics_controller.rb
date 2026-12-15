@@ -2,6 +2,7 @@ class MetricsController < ApplicationController
   include ActiveFiltersHelper
   include SearchGroupings
   skip_before_action :authenticate_user!
+  before_action :noindex_page!
 
   # All reports on one page: the map, items by collection and items in all collections
   def index

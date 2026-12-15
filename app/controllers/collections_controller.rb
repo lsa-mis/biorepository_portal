@@ -1,6 +1,9 @@
 class CollectionsController < ApplicationController
   before_action :set_collection, only: %i[ show edit update destroy search ]
   skip_before_action :authenticate_user!, only: [ :index, :show, :search ]
+  # The plain collection page is indexed; its filtered, sorted or paged variants are not.
+  # (One declaration: a second before_action for the same method would replace this one.)
+  before_action :noindex_page!, only: %i[ show search ], if: -> { action_name == "search" || listing_variant? }
 
   # GET /collections or /collections.json
   def index

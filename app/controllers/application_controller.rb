@@ -136,6 +136,29 @@ end
     @render_checkout = true
   end
 
+  # Content of the page's <meta name="robots"> tag, or nil for none (index normally).
+  #
+  # - Outside production (staging), no page is indexed.
+  # - In production, search results and other listings that exist in endless URL
+  #   variations (filters, sorting, paging) are marked with noindex_page!. Collection
+  #   and item pages stay indexable, so they are what appears in Google.
+  def robots_directive
+    @robots_directive || ("noindex, nofollow" unless Rails.configuration.x.search_engine_indexing)
+  end
+  helper_method :robots_directive
+
+  # Use as a before_action on search and listing pages.
+  def noindex_page!
+    @robots_directive = "noindex, nofollow"
+  end
+
+  # Request parameters that turn a listing into a search result or a later page.
+  LISTING_PARAMS = %w[q page per sort].freeze
+
+  def listing_variant?
+    LISTING_PARAMS.any? { |key| params.key?(key) }
+  end
+
   def skip_checkout_initialization?
     # Skip checkout initialization for API endpoints, static pages, etc.
     request.format.json? || 

@@ -2,6 +2,7 @@
 class SavedSearchesController < ApplicationController
   before_action :set_saved_search, only: [:edit, :update, :destroy, :move_up, :move_down]
   skip_before_action :authenticate_user!, only: [ :index ]
+  before_action :noindex_page!
 
   def index
     @global_saved_searches = SavedSearch.global.order(:position)

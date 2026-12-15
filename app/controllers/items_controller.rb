@@ -4,6 +4,7 @@ class ItemsController < ApplicationController
   include BotDetection
   skip_before_action :authenticate_user!, only: [ :show, :search, :quick_search, :export_to_csv ]
   before_action :set_item, only: [ :show ]
+  before_action :noindex_page!, only: [ :search, :quick_search ]
 
   # A full export streams every item, so it is the most expensive public page.
   # Limited per IP; behind Cloudflare this relies on cloudflare-rails for the real IP.

@@ -42,13 +42,13 @@
             </a>
             <ul class="dropdown-menu bg-primary rounded-0 navbar_dropdown_item">
               <li>
-                <%= link_to "Advanced Search", search_items_path, class: 'dropdown-item navbar_dropdown_item' %>
+                <%= link_to "Advanced Search", search_items_path, rel: "nofollow", class: 'dropdown-item navbar_dropdown_item' %>
               </li>
               <li>
-                <%= link_to "Saved Searches", saved_searches_path, class: 'dropdown-item navbar_dropdown_item' %>
+                <%= link_to "Saved Searches", saved_searches_path, rel: "nofollow", class: 'dropdown-item navbar_dropdown_item' %>
               </li>
               <li>
-                <%= link_to "Metrics", metrics_path, class: 'dropdown-item navbar_dropdown_item' %>
+                <%= link_to "Metrics", metrics_path, rel: "nofollow", class: 'dropdown-item navbar_dropdown_item' %>
               </li>
             </ul>
           </li>
@@ -118,13 +118,13 @@
           </a>
           <ul class="dropdown-menu bg-primary rounded-0 navbar_dropdown_item text-white search-dropdown" role="menu" aria-labelledby="search-dropdown">
             <li role="none">
-              <%= link_to "Advanced Search", search_items_path, class: 'dropdown-item navbar_dropdown_item', role: 'menuitem' %>
+              <%= link_to "Advanced Search", search_items_path, rel: "nofollow", class: 'dropdown-item navbar_dropdown_item', role: 'menuitem' %>
             </li>
             <li role="none">
-              <%= link_to "Saved Searches", saved_searches_path, class: 'dropdown-item navbar_dropdown_item', role: 'menuitem' %>
+              <%= link_to "Saved Searches", saved_searches_path, rel: "nofollow", class: 'dropdown-item navbar_dropdown_item', role: 'menuitem' %>
             </li>
             <li role="none">
-              <%= link_to "Metrics", metrics_path, class: 'dropdown-item navbar_dropdown_item', role: 'menuitem' %>
+              <%= link_to "Metrics", metrics_path, rel: "nofollow", class: 'dropdown-item navbar_dropdown_item', role: 'menuitem' %>
             </li>
           </ul>
         </div>
