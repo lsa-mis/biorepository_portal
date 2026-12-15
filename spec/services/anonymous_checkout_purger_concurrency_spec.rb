@@ -167,5 +167,34 @@ RSpec.describe AnonymousCheckoutPurger, "concurrency" do
         expect(model.exists?(entry.id)).to be(false)
       end
     end
+
+    # The visitor's request loaded the cart (initialize_checkout) before the purger
+    # deleted it, and now adds an entry. The insert must not reach the database: it
+    # would fail on the foreign key and surface as an HTTP 500. Instead the create
+    # raises Checkout::Gone, which the controller handles by starting a new cart.
+    it "stops a concurrent #{model.name} create with Checkout::Gone instead of a foreign key error" do
+      cart = old_checkout(31.days)
+      travel_to(now - 31.days) { add_entry(cart, model) }
+      loaded_cart = Checkout.find(cart.id)
+      visitor_error = nil
+      visitor = nil
+
+      after_purger_locks(cart.id) do
+        pid = Queue.new
+        visitor = in_other_connection do
+          pid << ActiveRecord::Base.connection.select_value("SELECT pg_backend_pid()")
+          add_entry(loaded_cart, model)
+        rescue => e
+          visitor_error = e
+        end
+        wait_until_blocked_on_lock(pid.pop(timeout: 5))
+      end
+
+      expect { described_class.call(now: now) }.not_to raise_error
+      expect(visitor.join(10)).to be_truthy
+      expect(visitor_error).to be_a(Checkout::Gone)
+      expect(Checkout.exists?(cart.id)).to be(false)
+      expect(model.where(checkout_id: cart.id)).to be_empty
+    end
   end
 end

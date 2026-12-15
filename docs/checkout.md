@@ -275,7 +275,14 @@ Deleting happens in batches of 5,000, one transaction per batch:
 2. Re-check eligibility for the locked rows, so a change committed just before the lock still saves the cart.
 3. Delete the entries, then the checkouts, with `delete_all`.
 
-While a checkout is locked, a sign-in can't take it over, entries can't be added, changed or removed, and nothing can touch it. Those requests wait until the batch commits. If the cart was deleted in the meantime, the visitor's next request starts with a new, empty cart.
+While a checkout is locked, a sign-in can't take it over, entries can't be added, changed or removed, and nothing can touch it. Those requests wait until the batch commits.
+
+A request can still load a cart (in `initialize_checkout`) just before the purger deletes it. `@checkout` then still reports `persisted?`, but the row is gone. When an entry is about to be added, its checkout lock finds no row and raises `Checkout::Gone` before the `INSERT`, so the request never hits a foreign key error:
+
+- **Adding an item** (`checkout/add`) runs inside `with_persisted_checkout`, which starts a new cart and adds the item to it. The visitor sees the add succeed.
+- **Any other cart write** (for example the availability check on the checkout page) is caught by `rescue_from Checkout::Gone`. The visitor gets a new, empty cart: they are redirected to the checkout page, and requests other than `GET` also see "Your cart had expired. Please try again."
+
+Updating or removing an entry of a deleted cart needs no handling, because the purger deleted the entry too and the statement changes nothing.
 
 ---
 
@@ -288,7 +295,7 @@ Follow these when writing new code that adds, changes or deletes cart entries.
    - it locks the checkout row before the entry's own SQL.
 2. **Lock order is checkout first, then entries.** The purger uses this order. Doing it the other way around (entry first, then checkout) can deadlock with the purger, and PostgreSQL will abort one side.
 3. **Bulk writes** (`delete_all`, `update_all`, `insert_all`, `update_column`) skip callbacks, so they neither touch nor lock. If they change entries of a cart that might be anonymous, first call `Checkout.lock_for_entry_changes(checkout_ids)` inside the same transaction. `merge_checkouts` shows the pattern. Bulk writes on a signed-in user's cart don't need this, because the purger never locks those carts.
-4. **Call `persist_checkout!` before adding anything**, because an anonymous visitor's `@checkout` may not be saved yet.
+4. **Add to the cart inside `with_persisted_checkout { ... }`**. It saves an anonymous visitor's `@checkout` if needed (`persist_checkout!`) and recovers from `Checkout::Gone` by starting a new cart and running the block again.
 5. **Never trust ids from the form.** Look entries up through `@checkout.requestables` (or `unavailables`, `no_longer_availables`).
 
 The concurrency guarantees are tested in [`anonymous_checkout_purger_concurrency_spec.rb`](../spec/services/anonymous_checkout_purger_concurrency_spec.rb).
