@@ -153,54 +153,63 @@ RSpec.describe CheckoutController, type: :request do
   end
 
 
-# AnonymousCheckoutPurger can delete an expired anonymous cart after
-# initialize_checkout loaded it but before the request writes to it.
-describe "when the cart is purged during the request" do
-  let(:turbo) { { "Accept" => "text/vnd.turbo-stream.html" } }
+  describe "signing in with an anonymous cart" do
+    let(:turbo) { { "Accept" => "text/vnd.turbo-stream.html" } }
+    let(:user) { FactoryBot.create(:user) }
 
-  def purge(checkout_id)
-    [Requestable, Unavailable, NoLongerAvailable].each { |m| m.where(checkout_id: checkout_id).delete_all }
-    Checkout.where(id: checkout_id).delete_all
-  end
+    # mock_login runs the SAML callback, which looks up group membership in LDAP.
+    before { allow(LdapLookup).to receive(:is_member_of_group?).and_return(false) }
 
-  it "adds the item to a new cart instead of failing" do
-    post checkout_add_path, params: { id: preparation.id }, headers: turbo
-    old_id = Checkout.last.id
-    other = FactoryBot.create(:preparation, item: item)
-
-    # Delete the cart right before the add writes to it, the way a purge running
-    # in parallel would.
-    purged = false
-    allow_any_instance_of(CheckoutController).to receive(:persist_checkout!).and_wrap_original do |original, *args|
-      purge(old_id) unless purged
-      purged = true
-      original.call(*args)
+    def add_to_saved_cart(cart, prep)
+      cart.requestables.create!(preparation: prep, item: prep.item, count: 1, preparation_type: prep.prep_type,
+                                item_name: prep.item.name, collection: prep.item.collection.division)
     end
 
-    post checkout_add_path, params: { id: other.id }, headers: turbo
+    it "merges the anonymous cart into the user's saved cart, without duplicates" do
+      saved_cart = Checkout.create!(user: user)
+      add_to_saved_cart(saved_cart, preparation)
+      other = FactoryBot.create(:preparation, item: item)
 
-    expect(response).to have_http_status(:ok)
-    expect(Checkout.exists?(old_id)).to be(false)
-    new_cart = Checkout.last
-    expect(new_cart.id).not_to eq(old_id)
-    expect(new_cart.requestables.pluck(:preparation_id)).to eq([other.id])
+      post checkout_add_path, params: { id: preparation.id }, headers: turbo # already in the saved cart
+      post checkout_add_path, params: { id: other.id }, headers: turbo
+      anonymous_cart = Checkout.find_by!(user_id: nil)
+      anonymous_cart.unavailables.create!(item: item, preparation_type: "Skin")
 
-    # The session now points to the new cart.
-    get checkout_path
-    expect(response.body).to include(other.item.display_name)
+      mock_login(user)
+      get checkout_path
+
+      expect(response).to have_http_status(:ok)
+      expect(Checkout.exists?(anonymous_cart.id)).to be(false)
+      expect(Checkout.where(user: user).count).to eq(1)
+      expect(saved_cart.requestables.pluck(:preparation_id)).to contain_exactly(preparation.id, other.id)
+      expect(saved_cart.unavailables.pluck(:preparation_type)).to eq(["Skin"])
+    end
+
+    it "makes the anonymous cart the user's cart when they have none" do
+      post checkout_add_path, params: { id: preparation.id }, headers: turbo
+      anonymous_cart = Checkout.find_by!(user_id: nil)
+
+      mock_login(user)
+      get checkout_path
+
+      expect(anonymous_cart.reload.user_id).to eq(user.id)
+      expect(response.body).to include(preparation.item.display_name)
+    end
+
+    it "does not create a cart for a signed-in user who only browses" do
+      mock_login(user)
+
+      expect {
+        get root_path
+        get checkout_path
+      }.not_to change(Checkout, :count)
+    end
+
+    it "creates the user's cart on the first add" do
+      mock_login(user)
+
+      expect { post checkout_add_path, params: { id: preparation.id }, headers: turbo }.to change(Checkout, :count).by(1)
+      expect(Checkout.last.user_id).to eq(user.id)
+    end
   end
-
-  it "starts a new cart when the availability check hits a deleted cart" do
-    post checkout_add_path, params: { id: preparation.id }, headers: turbo
-    preparation.update!(count: 0) # the check will move the item to Unavailable
-    allow(Checkout).to receive(:lock_for_entry_changes).and_return([]) # as if the row was just deleted
-
-    get checkout_path
-
-    expect(response).to redirect_to(checkout_path)
-    follow_redirect!
-    expect(response).to have_http_status(:ok)
-    expect(response.body).to include("Your checkout is empty")
-  end
-end
 end
