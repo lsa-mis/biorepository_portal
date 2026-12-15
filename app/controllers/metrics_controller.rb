@@ -3,6 +3,10 @@ class MetricsController < ApplicationController
   include SearchGroupings
   skip_before_action :authenticate_user!
   before_action :noindex_page!
+  # The map over all items is cached, so anyone can see it. The map of a search is
+  # computed on every request, so it needs sign-in (see _items_map).
+  before_action -> { require_sign_in!("Please sign in to see the map of search results.") },
+                only: :map_items, if: -> { params[:q].present? }
 
   # All reports on one page: the map, items by collection and items in all collections
   def index
