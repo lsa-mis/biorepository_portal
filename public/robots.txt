@@ -1,1 +1,48 @@
 # See https://www.robotstxt.org/robotstxt.html for documentation on how to use the robots.txt file
+#
+# Crawlers may index the collections and their items (/, /collections, /collections/:id,
+# /items/:id, /faqs). Search results, filtered or paged listings, carts and account pages
+# are endless URL variations of the same data and expensive to generate, so they are
+# off limits. Polite crawlers follow these rules; abusive ones are limited by
+# config/initializers/rack_attack.rb and Cloudflare.
+
+# Crawlers that ignore crawl limits or only harvest content for AI training.
+User-agent: Bytespider
+User-agent: GPTBot
+User-agent: CCBot
+User-agent: ClaudeBot
+User-agent: anthropic-ai
+User-agent: Google-Extended
+User-agent: PerplexityBot
+User-agent: Amazonbot
+User-agent: meta-externalagent
+User-agent: PetalBot
+Disallow: /
+
+User-agent: *
+# Seconds between requests. Respected by Bing, Yandex and others; Google ignores it.
+Crawl-delay: 10
+
+# Search and listings with filters, sorting or paging (q[...] is the ransack search form,
+# also sent URL-encoded as q%5B...).
+Disallow: /items/search
+Disallow: /items/quick_search
+Disallow: /collections/*/search
+Disallow: /*?q[
+Disallow: /*?*&q[
+Disallow: /*?q%5B
+Disallow: /*?*&q%5B
+Disallow: /*?*page=
+Disallow: /*?*per=
+Disallow: /*?*sort=
+Disallow: /metrics
+Disallow: /export_to_csv
+Disallow: /saved_searches
+
+# Carts, requests and accounts.
+Disallow: /checkout
+Disallow: /loan_requests
+Disallow: /information_requests
+Disallow: /profile
+Disallow: /addresses
+Disallow: /users/
