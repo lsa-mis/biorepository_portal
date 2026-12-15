@@ -39,7 +39,7 @@ users 1 ── 0..1 checkouts 1 ──┬── * requestables ──> preparati
 Important columns:
 
 - `checkouts.user_id` is `NULL` for anonymous visitors. A user has at most one checkout (`User has_one :checkout`).
-- `checkouts.updated_at` is the cart's **last activity**. Every cart entry touches its checkout on create, update and destroy (see [`CheckoutEntry`](../app/models/concerns/checkout_entry.rb)). The anonymous-cart purger relies on this.
+- `checkouts.updated_at` is the cart's **last activity**. Every cart entry touches its checkout on create, update and destroy (`belongs_to :checkout, touch: true`). The anonymous-cart purger relies on this.
 - `requestables.preparation_id` and `requestables.item_id` are nullable, and the database sets them to `NULL` when the preparation or item is deleted (`on_delete: :nullify`). The requestable also stores a text snapshot (`item_name`, `preparation_type`, `collection`) so the cart can still describe what it was.
 - `requestables.saved_for_later` moves a row between the cart and the "Saved for Later" list.
 - `requestables.count` is how many units of the preparation are requested.
@@ -91,18 +91,21 @@ All of this happens in `initialize_checkout`, a `before_action` in [`application
 
 ### Signing in
 
-Devise's `after_sign_in_path_for` sets `session[:merge_checkouts] = true`. On the next request, `initialize_checkout` does one of the following:
+On every request of a signed-in user whose `@checkout` isn't theirs yet (in practice, the first request after signing in), `initialize_checkout` does one of the following:
 
 | Situation | Result |
 |---|---|
-| The user already has a checkout, and the session holds a saved anonymous checkout | `merge_checkouts` copies the anonymous cart's requestables into the user's checkout, skipping preparations the user already has. It then deletes the anonymous checkout. The user's checkout becomes `@checkout`. |
-| The user already has a checkout, and there is nothing to merge | The user's checkout becomes `@checkout`. |
-| The user has no checkout | The current checkout (saved or not) is assigned to the user and saved. The anonymous cart simply becomes the user's cart. |
+| The user has a checkout from earlier sessions, and the visitor filled an anonymous cart before signing in | `merge_checkouts` moves the anonymous cart's entries into the user's checkout and deletes the anonymous cart. The user's checkout becomes `@checkout`. |
+| The user has a checkout from earlier sessions, and there is no anonymous cart | The user's checkout becomes `@checkout`. |
+| The user has no checkout, but there is an anonymous cart | The anonymous cart is assigned to the user. |
+| The user has no checkout and no anonymous cart | An unsaved `Checkout.new(user: current_user)`. It is saved on the first add, like an anonymous one. |
 
-Notes on merging:
+What merging moves:
 
-- Only requestables with a preparation are copied, and `saved_for_later` is kept. `Unavailable` and `NoLongerAvailable` rows are **not** copied (see [Known gaps](#10-known-gaps)).
-- Copying uses `insert_all`, so it skips callbacks and doesn't touch the user's checkout. The user's checkout is never purged, so this is harmless.
+- Requestables with a preparation the user doesn't already have, with their count and `saved_for_later`. Preparations already in the user's cart are not added twice; the anonymous copy is dropped.
+- All `Unavailable` and `NoLongerAvailable` rows.
+
+It runs in one transaction. If it fails, the error is logged, the user keeps their saved cart unchanged, and the anonymous cart is left for the purger.
 
 ### Signing out
 
@@ -267,31 +270,21 @@ Anonymous carts can't be reached once the browser session ends, so they are dele
 | Anonymous, with entries | 30 days without activity (`ABANDONED_AFTER`) |
 | Belongs to a user | Never |
 
-"Activity" means the **latest change to the cart**, not its age. It is the newest of `checkouts.updated_at` and the `updated_at` of each requestable, unavailable and no-longer-available row. Because entries touch their checkout, `checkouts.updated_at` normally covers this on its own. The entry timestamps are a fallback for carts edited before touching was added. A visitor who keeps one browser session open for weeks and adds something today keeps the cart.
+"Activity" means the **latest change to the cart** (`checkouts.updated_at`, which every entry change touches), not its age. A visitor who keeps one browser session open for weeks and adds something today keeps the cart.
 
-Deleting happens in batches of 5,000, one transaction per batch:
+Deleting happens in batches of 5,000, one transaction per batch: the entries first, then the checkouts, with `delete_all`.
 
-1. Lock the candidate checkout rows (`FOR UPDATE OF checkouts SKIP LOCKED`). A cart that a request is changing at that moment is skipped and picked up on a later run.
-2. Re-check eligibility for the locked rows, so a change committed just before the lock still saves the cart.
-3. Delete the entries, then the checkouts, with `delete_all`.
-
-While a checkout is locked, a sign-in can't take it over, entries can't be added, changed or removed, and nothing can touch it. Those requests wait until the batch commits. If the cart was deleted in the meantime, the visitor's next request starts with a new, empty cart.
+There is no locking. A visitor who is using a cart at the exact moment it expires can see an error on that request. This is rare (the cart must have been idle for a day or 30 days), and the next request simply starts a new cart.
 
 ---
 
 ## 9. Rules for code that changes a cart
 
-Follow these when writing new code that adds, changes or deletes cart entries.
+1. **Use normal Active Record calls** (`create`, `update`, `destroy`) so the entry touches its checkout and the change counts as activity. Bulk writes (`delete_all`, `update_all`, `insert_all`) skip that.
+2. **Call `persist_checkout!` before adding anything**, because `@checkout` may not be saved yet.
+3. **Never trust ids from the form.** Look entries up through `@checkout.requestables` (or `unavailables`, `no_longer_availables`).
 
-1. **Use normal Active Record calls** (`create`, `update`, `destroy`). The [`CheckoutEntry`](../app/models/concerns/checkout_entry.rb) concern then does two things:
-   - it touches the checkout, recording activity, and
-   - it locks the checkout row before the entry's own SQL.
-2. **Lock order is checkout first, then entries.** The purger uses this order. Doing it the other way around (entry first, then checkout) can deadlock with the purger, and PostgreSQL will abort one side.
-3. **Bulk writes** (`delete_all`, `update_all`, `insert_all`, `update_column`) skip callbacks, so they neither touch nor lock. If they change entries of a cart that might be anonymous, first call `Checkout.lock_for_entry_changes(checkout_ids)` inside the same transaction. `merge_checkouts` shows the pattern. Bulk writes on a signed-in user's cart don't need this, because the purger never locks those carts.
-4. **Call `persist_checkout!` before adding anything**, because an anonymous visitor's `@checkout` may not be saved yet.
-5. **Never trust ids from the form.** Look entries up through `@checkout.requestables` (or `unavailables`, `no_longer_availables`).
-
-The concurrency guarantees are tested in [`anonymous_checkout_purger_concurrency_spec.rb`](../spec/services/anonymous_checkout_purger_concurrency_spec.rb).
+Stock and availability don't need to be exact. Collection admins confirm each loan request with the user, so the portal doesn't lock rows or guard against two users changing the same thing at once.
 
 ---
 
@@ -319,7 +312,7 @@ These are current behaviours, found while writing this document, that may be wor
 | Information requests | [`app/controllers/information_requests_controller.rb`](../app/controllers/information_requests_controller.rb) |
 | Loan request steps, sending, stock decrement | [`app/controllers/loan_requests_controller.rb`](../app/controllers/loan_requests_controller.rb) |
 | Cart item text for requests | [`app/helpers/application_helper.rb`](../app/helpers/application_helper.rb) (`get_checkout_items`, `get_loan_checkout_items`, …) |
-| Models | [`checkout.rb`](../app/models/checkout.rb), [`requestable.rb`](../app/models/requestable.rb), [`unavailable.rb`](../app/models/unavailable.rb), [`no_longer_available.rb`](../app/models/no_longer_available.rb), [`concerns/checkout_entry.rb`](../app/models/concerns/checkout_entry.rb) |
+| Models | [`checkout.rb`](../app/models/checkout.rb), [`requestable.rb`](../app/models/requestable.rb), [`unavailable.rb`](../app/models/unavailable.rb), [`no_longer_available.rb`](../app/models/no_longer_available.rb) |
 | Authorization | [`app/policies/checkout_policy.rb`](../app/policies/checkout_policy.rb) |
 | Checkout page | [`app/views/checkout/`](../app/views/checkout/) |
 | Add/remove buttons on item pages | [`app/views/collections/_preparation_for_checkout.html.erb`](../app/views/collections/_preparation_for_checkout.html.erb) |

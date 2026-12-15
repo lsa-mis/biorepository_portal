@@ -125,7 +125,6 @@ end
   end
 
   def after_sign_in_path_for(resource)
-    session[:merge_checkouts] = true
     if $baseURL.present?
       $baseURL
     else
@@ -145,40 +144,28 @@ end
   end
 
   def initialize_checkout
-    # Only query database if we don't have a checkout ID in session
-    if session[:checkout_id].present?
-      @checkout = Checkout.find_by(id: session[:checkout_id]) unless @checkout
-    end
+    @checkout = Checkout.find_by(id: session[:checkout_id]) if session[:checkout_id].present?
 
-    # Anonymous visitors get an unsaved checkout; it is written to the database only when
-    # something is added to it (see persist_checkout!). Creating a row on every page view
-    # meant every cookieless bot request left an empty checkout behind.
+    # Visitors get an unsaved checkout. It is saved only when something is added to it
+    # (persist_checkout!), so browsing never writes a cart row.
     @checkout ||= Checkout.new
 
-    # Handle user assignment efficiently
-    if user_signed_in?
-      # Look up any existing checkout for the current user
-      user_checkout = Checkout.find_by(user_id: current_user.id)
-      
-      if user_checkout.present?
-        Rails.logger.info "************************************ session[:merge_checkouts]: #{session[:merge_checkouts]}"
-        Rails.logger.info "************************************ User has existing checkout with ID: #{user_checkout.id}"
-        # An unsaved session checkout has nothing to merge. Its nil id must never reach
-        # merge_checkouts, which deletes requestables by checkout_id.
-        if session[:merge_checkouts] && @checkout.persisted? && @checkout.id != user_checkout.id
-          merge_checkouts(@checkout, user_checkout)
-          session.delete(:merge_checkouts)
-          # Reload user_checkout to reflect merged requestables
-          user_checkout.requestables.reload
-        end
-        @checkout = user_checkout
-        session[:checkout_id] = @checkout.id
-      elsif @checkout.user_id != current_user.id
-        # Assign current checkout to user using update for efficiency
-        @checkout.update(user_id: current_user.id)
-        session[:checkout_id] = @checkout.id
-      end
+    return unless user_signed_in?
+    return if @checkout.user_id == current_user.id
+
+    # First request after signing in (or a user without a cart yet).
+    anonymous_cart = @checkout if @checkout.persisted? && @checkout.user_id.nil?
+    user_checkout = Checkout.find_by(user_id: current_user.id)
+
+    if user_checkout
+      merge_checkouts(anonymous_cart, user_checkout) if anonymous_cart
+      @checkout = user_checkout
+    elsif anonymous_cart
+      anonymous_cart.update!(user: current_user)
+    else
+      @checkout = Checkout.new(user: current_user)
     end
+    session[:checkout_id] = @checkout.id
   end
 
   # Call before adding anything to @checkout.
@@ -230,52 +217,29 @@ end
     alert
   end
 
-  def merge_checkouts(session_checkout, user_checkout)
-    user_checkout_preparations_id = user_checkout.requestables.pluck(:preparation_id).compact
-    
-    requestables_to_create = []
-    session_checkout.requestables.each do |requestable|
-      next unless requestable.preparation_id.present?
-      
-      unless user_checkout_preparations_id.include?(requestable.preparation_id)
-        # Collect data to create new requestables
-        requestables_to_create << {
-          checkout_id: user_checkout.id,
-          preparation_id: requestable.preparation_id,
-          saved_for_later: requestable.saved_for_later,
-          count: requestable.count,
-          item_id: requestable.item_id,
-          preparation_type: requestable.preparation_type,
-          item_name: requestable.item_name,
-          collection: requestable.collection,
-          created_at: Time.current,
-          updated_at: Time.current
-        }
-      end
+  # Moves everything from the cart the visitor filled before signing in into the
+  # cart the user saved in earlier sessions, then deletes the anonymous cart.
+  # Preparations the user already has are not added twice.
+  def merge_checkouts(anonymous_cart, user_checkout)
+    Checkout.transaction do
+      already_in_cart = user_checkout.requestables.where.not(preparation_id: nil).pluck(:preparation_id)
+      moving = anonymous_cart.requestables.where.not(preparation_id: nil)
+      moving = moving.where.not(preparation_id: already_in_cart) if already_in_cart.any?
+
+      moving.update_all(checkout_id: user_checkout.id)
+      anonymous_cart.unavailables.update_all(checkout_id: user_checkout.id)
+      anonymous_cart.no_longer_availables.update_all(checkout_id: user_checkout.id)
+
+      # Whatever was not moved (duplicates) goes with the anonymous cart.
+      Requestable.where(checkout_id: anonymous_cart.id).delete_all
+      anonymous_cart.delete
+      user_checkout.touch
     end
-    
-    # Create new requestables in bulk
-    Requestable.insert_all(requestables_to_create) if requestables_to_create.any?
-    
-    # IMPORTANT: Delete all requestables first, then destroy the checkout
-    begin
-      ActiveRecord::Base.transaction do
-        # Checkout first, then entries: same lock order as AnonymousCheckoutPurger.
-        Checkout.lock_for_entry_changes(session_checkout.id)
-        Requestable.where(checkout_id: session_checkout.id).delete_all
-        session_checkout.destroy
-      end
-      Rails.logger.info "***************************** Successfully merged and deleted session checkout #{session_checkout.id}"
-    rescue ActiveRecord::ActiveRecordError => e
-      # Database error during transaction
-      Rails.logger.error "**************************** Failed to delete session checkout #{session_checkout.id}: #{e.message}"
-    rescue => e
-      # Any other unexpected error
-      Rails.logger.error "**************************** Unexpected error during checkout merge: #{e.class} - #{e.message}"
-      Rails.logger.error e.backtrace.join("\n") if e.backtrace
-    end
+  rescue ActiveRecord::ActiveRecordError => e
+    # The user keeps their saved cart; the anonymous cart is left for the purger.
+    Rails.logger.error "Checkout merge failed (#{anonymous_cart.id} -> #{user_checkout.id}): #{e.class} - #{e.message}"
   end
-  
+
   def make_q
     @q = Item.ransack(params[:q])
   end

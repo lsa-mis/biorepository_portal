@@ -64,16 +64,6 @@ RSpec.describe AnonymousCheckoutPurger do
     expect(Requestable.exists?(second.id)).to be(true)
   end
 
-  it "keeps a cart whose item changed recently even if the checkout row was never touched" do
-    # Carts edited before Requestable touched its checkout.
-    old_cart = at(45.days) { create_checkout.tap { |c| add_item(c) } }
-    old_cart.update_column(:updated_at, now - 45.days)
-    at(1.day) { old_cart.requestables.first.update_column(:updated_at, Time.current) }
-
-    purge
-    expect(Checkout.exists?(old_cart.id)).to be(true)
-  end
-
   it "bumps the checkout's last activity when its items change" do
     cart = at(10.days) { create_checkout }
     at(1.hour) { add_item(cart) }
@@ -99,21 +89,6 @@ RSpec.describe AnonymousCheckoutPurger do
     purge
     expect(Checkout.exists?(cart.id)).to be(true)
     expect(NoLongerAvailable.exists?(second.id)).to be(true)
-  end
-
-  it "keeps a cart whose unavailable or no-longer-available entry changed recently even if the checkout row was never touched" do
-    # Carts edited before these models touched their checkout.
-    unavailable_cart = at(45.days) { create_checkout.tap { |c| c.unavailables.create!(item: item) } }
-    gone_cart = at(45.days) { create_checkout.tap { |c| c.no_longer_availables.create!(item_name: "x") } }
-    [unavailable_cart, gone_cart].each { |c| c.update_column(:updated_at, now - 45.days) }
-    at(1.day) do
-      unavailable_cart.unavailables.first.update_column(:updated_at, Time.current)
-      gone_cart.no_longer_availables.first.update_column(:updated_at, Time.current)
-    end
-
-    purge
-    expect(Checkout.exists?(unavailable_cart.id)).to be(true)
-    expect(Checkout.exists?(gone_cart.id)).to be(true)
   end
 
   it "still deletes abandoned carts that hold only unavailable entries" do

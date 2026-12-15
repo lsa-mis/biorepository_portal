@@ -13,7 +13,7 @@ class CheckoutController < ApplicationController
   def add
     @preparation = Preparation.find(params[:id])
     persist_checkout!
-    @checkout.requestables.create(preparation: @preparation, count: 1, item_id: @preparation.item_id, preparation_type: 
+    @checkout.requestables.create(preparation: @preparation, count: 1, item_id: @preparation.item_id, preparation_type:
       @preparation.prep_type, item_name: @preparation.item.name, collection: @preparation.item.collection.division)
 
       # Reload the checkout to ensure the new requestable is included in the association
