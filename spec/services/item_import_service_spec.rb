@@ -23,6 +23,8 @@ RSpec.describe ItemImportService do
   after { csv_file.close! }
 
   def import(rows, header: %w[occurrenceID catalogNumber month eventDate decimalLatitude decimalLongitude individualCount preparations])
+    csv_file.rewind
+    csv_file.truncate(0) # each call imports only its own rows
     csv_file.write(CSV.generate { |csv| ([header] + rows).each { |row| csv << row } })
     csv_file.flush
     upload = Rack::Test::UploadedFile.new(csv_file.path, 'text/csv', original_filename: 'occurrence.csv')
@@ -125,5 +127,120 @@ RSpec.describe ItemImportService do
     import([['occ-1', 'CAT-1', '', '', '', '', '', 'Whole']])
 
     expect(Item.find_by(occurrence_id: 'occ-1')).to be_present
+  end
+
+  describe 'preparations on re-import' do
+    def import_preparations(preparations)
+      import([['occ-1', 'CAT-1', '', '', '', '', '', preparations]])
+    end
+
+    def preparations
+      Item.find_by!(occurrence_id: 'occ-1').preparations.order(:id)
+    end
+
+    def snapshot
+      preparations.pluck(:id, :prep_type, :count, :barcode, :description)
+    end
+
+    it 'keeps ids and does not write when nothing changed' do
+      import_preparations('Whole - 1: BC1: in ethanol; Tissue - 2')
+      before = preparations.pluck(:id, :updated_at)
+
+      import_preparations('Whole - 1: BC1: in ethanol; Tissue - 2')
+
+      expect(preparations.pluck(:id, :updated_at)).to eq(before)
+    end
+
+    it 'updates a changed count in place' do
+      import_preparations('Whole - 1: BC1; Tissue - 2')
+      ids = preparations.ids
+
+      import_preparations('Whole - 0: BC1; Tissue - 5')
+
+      expect(snapshot).to eq([[ids[0], 'Whole', 0, 'BC1', nil], [ids[1], 'Tissue', 5, nil, nil]])
+    end
+
+    it 'updates an edited description in place when the barcode matches' do
+      import_preparations('Whole - 1: BC1: in ethanol')
+      id = preparations.first.id
+
+      import_preparations('Whole - 1: BC1: in 70% ethanol')
+
+      expect(snapshot).to eq([[id, 'Whole', 1, 'BC1', 'in 70% ethanol']])
+    end
+
+    it 'keeps the preparation when a barcode is added' do
+      import_preparations('Whole - 1')
+      id = preparations.first.id
+
+      import_preparations('Whole - 1: BC1')
+
+      expect(snapshot).to eq([[id, 'Whole', 1, 'BC1', nil]])
+    end
+
+    it 'creates new preparations and deletes the ones that are gone' do
+      import_preparations('Whole - 1; Tissue - 2')
+      whole_id = preparations.find_by!(prep_type: 'Whole').id
+
+      import_preparations('Whole - 1; Skin - 1')
+
+      expect(preparations.pluck(:prep_type)).to eq(%w[Whole Skin])
+      expect(preparations.first.id).to eq(whole_id)
+    end
+
+    it 'treats a different barcode as a different preparation' do
+      import_preparations('Tissue - 1: BC1')
+      old_id = preparations.first.id
+
+      import_preparations('Tissue - 1: BC2')
+
+      expect(preparations.pluck(:barcode)).to eq(['BC2'])
+      expect(preparations.first.id).not_to eq(old_id)
+    end
+
+    it 'matches preparations of the same type by barcode, whatever their order' do
+      import_preparations('Tissue - 1: BC1; Tissue - 1: BC2')
+      ids_by_barcode = preparations.pluck(:barcode, :id).to_h
+
+      import_preparations('Tissue - 3: BC2; Tissue - 4: BC1')
+
+      expect(preparations.pluck(:barcode, :id).to_h).to eq(ids_by_barcode)
+      expect(preparations.pluck(:barcode, :count).to_h).to eq('BC1' => 4, 'BC2' => 3)
+    end
+
+    it 'matches same-type preparations without barcodes in file order' do
+      import_preparations('Tissue - 1; Tissue - 2')
+      ids = preparations.ids
+
+      import_preparations('Tissue - 5; Tissue - 6')
+
+      expect(preparations.pluck(:id, :count)).to eq([[ids[0], 5], [ids[1], 6]])
+    end
+
+    it 'keeps cart items pointing at their preparation' do
+      import_preparations('Whole - 2: BC1')
+      preparation = preparations.first
+      requestable = create(:checkout).requestables.create!(
+        preparation: preparation, item: preparation.item, count: 1,
+        preparation_type: 'Whole', item_name: 'x', collection: collection.division
+      )
+
+      import_preparations('Whole - 3: BC1')
+
+      expect(requestable.reload.preparation_id).to eq(preparation.id)
+    end
+
+    it 'keeps the old preparations when one of the new ones fails to save' do
+      import_preparations('Whole - 1; Tissue - 2')
+      before = snapshot
+      allow_any_instance_of(Preparation).to receive(:save).and_wrap_original do |save, *args|
+        save.receiver.prep_type == 'Skin' ? false : save.call(*args)
+      end
+
+      result = import_preparations('Whole - 9; Skin - 1')
+
+      expect(result[:errors]).to eq(1)
+      expect(snapshot).to eq(before)
+    end
   end
 end
