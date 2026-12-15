@@ -90,6 +90,8 @@ RSpec.describe "Bot traffic hardening", type: :request do
     # The test environment uses a null cache store, which never counts. Back the
     # controller's store with a real in-memory one for this example.
     before do
+      allow(LdapLookup).to receive(:is_member_of_group?).and_return(false)
+      mock_login(FactoryBot.create(:user))
       memory = ActiveSupport::Cache::MemoryStore.new
       allow(ItemsController.cache_store).to receive(:increment) { |*args, **opts| memory.increment(*args, **opts) }
     end
