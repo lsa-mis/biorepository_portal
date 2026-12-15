@@ -294,12 +294,11 @@ These are current behaviours, found while writing this document, that may be wor
 
 | # | Gap | Effect |
 |---|---|---|
-| 1 | `merge_checkouts` deletes the anonymous cart's requestables but not its `unavailables` or `no_longer_availables`. | If those exist, deleting the anonymous checkout fails on the foreign key. The error is logged and swallowed, and the anonymous cart stays until the purger removes it. Those rows are not copied to the user's cart either. |
-| 2 | `add` doesn't check for an existing requestable for the same preparation, or that the preparation is in stock. | Double submits, such as two tabs, can create duplicate rows. Adding an out-of-stock preparation by a direct POST works and is only caught by the next availability check. |
-| 3 | `change` doesn't cap `count` at the preparation's stock on the server. | The dropdown limits it, and the next availability check lowers it. A direct POST can store a larger count until then. |
-| 4 | `send_loan_request` doesn't re-run the availability check after step five. | If stock changes between step five and sending, the request goes out with the old counts. The stock decrement is clamped at 0. |
-| 5 | `User has_one :checkout, dependent: :destroy`, but `Checkout` has no `dependent:` on its entries. | Destroying a user whose cart has entries fails on the foreign key. |
-| 6 | `requestables.loan_request` is unused. | Dead column. |
+| 1 | `add` doesn't check for an existing requestable for the same preparation, or that the preparation is in stock. | Double submits, such as two tabs, can create duplicate rows. Adding an out-of-stock preparation by a direct POST works and is only caught by the next availability check. |
+| 2 | `change` doesn't cap `count` at the preparation's stock on the server. | The dropdown limits it, and the next availability check lowers it. A direct POST can store a larger count until then. |
+| 3 | `send_loan_request` doesn't re-run the availability check after step five. | If stock changes between step five and sending, the request goes out with the old counts. The stock decrement is clamped at 0. |
+| 4 | `User has_one :checkout, dependent: :destroy`, but `Checkout` has no `dependent:` on its entries. | Destroying a user whose cart has entries fails on the foreign key. |
+| 5 | `requestables.loan_request` is unused. | Dead column. |
 
 ---
 
