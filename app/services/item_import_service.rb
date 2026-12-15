@@ -134,27 +134,94 @@ class ItemImportService
     end
   end
 
+  # Brings the item's preparations in line with the file without replacing them.
+  #
+  # The file has no preparation ids, so each entry is matched to an existing
+  # preparation (see match_preparations). Matched preparations are updated in place
+  # and keep their id, so cart rows (requestables) that point to them stay valid.
+  # Unmatched entries are created, and existing preparations that no entry matched
+  # are deleted. An unchanged preparation is not written at all.
+  #
+  # All changes for one item are in one transaction: if any preparation fails to
+  # save, the item keeps the preparations it had before.
   def update_preparations(item, preparations_string)
-    # Remove all existing preparations for the item
-    Preparation.where(item_id: item.id).delete_all
+    entries = parse_preparations(preparations_string)
+    existing = Preparation.where(item_id: item.id).order(:id).to_a
+    matches = match_preparations(entries, existing)
 
-    prep_entries = preparations_string.split(';').map(&:strip)
-
-    prep_entries.each do |entry|
-      values = entry.split(':')
-      prep_type, count = extract_prep_type_and_count(values)
-
-      next if prep_type.blank?
-
-      preparation = Preparation.new(item: item, prep_type: prep_type, count: count)
-
-      update_prep_fields(preparation, values)
-      unless preparation.save
-        add_error("Failed to save preparation (#{prep_type})", item, preparation.errors.full_messages.join(', '))
+    Preparation.transaction do
+      preparations = entries.each_with_index.map do |entry, index|
+        (matches[index] || Preparation.new(item: item)).tap { |preparation| preparation.assign_attributes(entry) }
       end
+      failed = preparations.reject(&:save)
+
+      if failed.any?
+        failed.each do |preparation|
+          add_error("Failed to save preparation (#{preparation.prep_type})", item, preparation.errors.full_messages.join(', '))
+        end
+        raise ActiveRecord::Rollback
+      end
+
+      removed_ids = existing.map(&:id) - matches.values.map(&:id)
+      Preparation.where(id: removed_ids).delete_all if removed_ids.any?
     end
   rescue => e
     add_error("Error updating preparations", item, e.message)
+  end
+
+  # "Whole - 1: BC1: in ethanol; Tissue - 2" =>
+  #   [{ prep_type: "Whole", count: 1, barcode: "BC1", description: "in ethanol" },
+  #    { prep_type: "Tissue", count: 2, barcode: nil, description: nil }]
+  # Entries without a prep type are skipped.
+  def parse_preparations(preparations_string)
+    preparations_string.split(';').filter_map do |entry|
+      values = entry.strip.split(':')
+      prep_type, count = extract_prep_type_and_count(values)
+      next if prep_type.blank?
+
+      { prep_type: prep_type, count: count,
+        barcode: values[1]&.strip.presence, description: values[2]&.strip.presence }
+    end
+  end
+
+  # Returns { entry_index => existing_preparation }. Each existing preparation is
+  # used at most once. Passes go from the strictest match to the loosest, so an
+  # entry claims its exact counterpart before a looser match can take it:
+  #
+  # 1. same prep type, barcode and description (unchanged, apart from the count)
+  # 2. same prep type and barcode, when the barcode is present (description edited)
+  # 3. same prep type, when the barcodes don't conflict: at least one side has no
+  #    barcode (a barcode or description added, removed or edited). Ties are
+  #    resolved in file order against database order.
+  #
+  # Two different barcodes always mean two different preparations.
+  def match_preparations(entries, existing)
+    matches = {}
+    available = existing.dup
+
+    passes = [
+      ->(entry, prep) { same_type?(entry, prep) && entry[:barcode] == prep.barcode.presence && entry[:description] == prep.description.presence },
+      ->(entry, prep) { same_type?(entry, prep) && entry[:barcode].present? && entry[:barcode] == prep.barcode },
+      ->(entry, prep) { same_type?(entry, prep) && (entry[:barcode].blank? || prep.barcode.blank?) }
+    ]
+
+    passes.each do |matches_entry|
+      entries.each_with_index do |entry, index|
+        next if matches.key?(index)
+
+        prep = available.find { |candidate| matches_entry.call(entry, candidate) }
+        next unless prep
+
+        matches[index] = prep
+        available.delete(prep)
+      end
+    end
+
+    matches
+  end
+
+  def same_type?(entry, prep)
+    entry[:prep_type] == prep.prep_type
   end
 
   def extract_prep_type_and_count(values)
@@ -164,11 +231,6 @@ class ItemImportService
     # FIXME: Default Count to 0?
     count = parts[1].to_i if parts[1]
     [prep_type, count || 0]
-  end
-
-  def update_prep_fields(preparation, values)
-    preparation.barcode = values[1]&.strip
-    preparation.description = values[2]&.strip
   end
 
   def cleanup_removed_items
