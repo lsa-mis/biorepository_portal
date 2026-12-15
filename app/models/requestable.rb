@@ -31,8 +31,9 @@
 class Requestable < ApplicationRecord
   belongs_to :preparation, optional: true
   belongs_to :item, optional: true
-  # belongs_to :checkout, touch: true, plus checkout-first locking. See CheckoutEntry.
-  include CheckoutEntry
+  # touch: any change to a cart entry counts as cart activity (checkouts.updated_at),
+  # which AnonymousCheckoutPurger uses to find abandoned carts.
+  belongs_to :checkout, touch: true
 
   # Items the user moved out of the active cart into "Saved for Later."
   scope :saved_for_later, -> { where(saved_for_later: true) }

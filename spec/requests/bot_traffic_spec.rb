@@ -44,7 +44,7 @@ RSpec.describe "Bot traffic hardening", type: :request do
                                          preparation_type: preparation.prep_type, item_name: item.name,
                                          collection: collection.division)
 
-      mock_login(user) # sets session[:merge_checkouts]
+      mock_login(user)
       get checkout_path
 
       expect(response).to have_http_status(:ok)

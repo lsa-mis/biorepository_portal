@@ -22,6 +22,7 @@
 #
 class Unavailable < ApplicationRecord
   belongs_to :item, optional: true
-  # belongs_to :checkout, touch: true, plus checkout-first locking. See CheckoutEntry.
-  include CheckoutEntry
+  # touch: any change to a cart entry counts as cart activity (checkouts.updated_at),
+  # which AnonymousCheckoutPurger uses to find abandoned carts.
+  belongs_to :checkout, touch: true
 end
