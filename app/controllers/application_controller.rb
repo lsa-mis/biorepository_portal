@@ -219,11 +219,12 @@ end
 
   # Any other cart write that hit a deleted checkout (for example the availability
   # check on the checkout page). The cart and its entries are gone, so continue with
-  # a new, empty one.
+  # a new, empty one. Always redirect to a fixed path: never build the target from
+  # the request.
   def checkout_gone
     start_new_checkout
     if request.get?
-      redirect_to request.fullpath, status: :see_other
+      redirect_to checkout_path, status: :see_other
     else
       redirect_to checkout_path, alert: "Your cart had expired. Please try again.", status: :see_other
     end

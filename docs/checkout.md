@@ -280,7 +280,7 @@ While a checkout is locked, a sign-in can't take it over, entries can't be added
 A request can still load a cart (in `initialize_checkout`) just before the purger deletes it. `@checkout` then still reports `persisted?`, but the row is gone. When an entry is about to be added, its checkout lock finds no row and raises `Checkout::Gone` before the `INSERT`, so the request never hits a foreign key error:
 
 - **Adding an item** (`checkout/add`) runs inside `with_persisted_checkout`, which starts a new cart and adds the item to it. The visitor sees the add succeed.
-- **Any other cart write** (for example the availability check on the checkout page) is caught by `rescue_from Checkout::Gone`. The visitor gets a new, empty cart: a `GET` is redirected to the same page, and other requests go to the checkout page with "Your cart had expired. Please try again."
+- **Any other cart write** (for example the availability check on the checkout page) is caught by `rescue_from Checkout::Gone`. The visitor gets a new, empty cart: they are redirected to the checkout page, and requests other than `GET` also see "Your cart had expired. Please try again."
 
 Updating or removing an entry of a deleted cart needs no handling, because the purger deleted the entry too and the statement changes nothing.
 
