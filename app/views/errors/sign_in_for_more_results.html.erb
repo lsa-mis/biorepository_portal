@@ -1,0 +1,14 @@
+<!-- Shown to anonymous visitors who open a results page beyond ApplicationController::MAX_ANONYMOUS_PAGE -->
+<div class="dialog">
+  <div>
+    <h1>Sign in to see more results.</h1>
+    <p>Without signing in, you can browse the first <%= ApplicationController::MAX_ANONYMOUS_PAGE %> pages of results.
+      Narrow your search, or sign in to see all of them.</p>
+  </div>
+  <p><a href="<%= new_user_session_path %>" class="link_to">Sign in</a><br>
+
+    or go to the <a href="/" class="link_to">homepage</a><br>
+
+    You can use the Feedback button to report an issue
+  </p>
+</div>

@@ -5,6 +5,7 @@ class ItemsController < ApplicationController
   skip_before_action :authenticate_user!, only: [ :show, :search, :quick_search, :export_to_csv ]
   before_action :set_item, only: [ :show ]
   before_action :noindex_page!, only: [ :search, :quick_search ]
+  before_action :limit_anonymous_page_depth, only: :search
 
   # A full export streams every item, so it is the most expensive public page.
   # Limited per IP; behind Cloudflare this relies on cloudflare-rails for the real IP.
@@ -321,8 +322,8 @@ class ItemsController < ApplicationController
       
       # Count only distinct item IDs to avoid PostgreSQL count inflation from joins
       @total_items = filtered_items.count('items.id')
-      collection_ids = filtered_items.reorder('').pluck('items.collection_id')
-      @collections = Collection.where(id: collection_ids).pluck(:division).uniq.join(', ')
+      # A subquery, so Postgres returns only the few matching collections, not a row per item
+      @collections = Collection.where(id: filtered_items.unscope(:select, :order).select('items.collection_id')).pluck(:division).uniq.join(', ')
       
       # Paginated items with includes for efficiency
       @items = filtered_items.includes(:collection, :current_identification, :preparations).page(params[:page]).per(params[:per].presence || Kaminari.config.default_per_page)

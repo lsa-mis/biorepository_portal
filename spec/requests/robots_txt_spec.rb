@@ -16,7 +16,7 @@ RSpec.describe "robots.txt", type: :request do
   it "keeps crawlers out of search results, filtered listings and carts" do
     expect(rules).to include(
       "Disallow: /items/search", "Disallow: /items/quick_search", "Disallow: /collections/*/search",
-      "Disallow: /*?q[", "Disallow: /*?*page=", "Disallow: /export_to_csv", "Disallow: /checkout"
+      "Disallow: /*?q[", "Disallow: /*?q1[", "Disallow: /*?*page=", "Disallow: /export_to_csv", "Disallow: /checkout"
     )
   end
 

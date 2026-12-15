@@ -153,7 +153,21 @@ end
   end
 
   # Request parameters that turn a listing into a search result or a later page.
-  LISTING_PARAMS = %w[q page per sort].freeze
+  # q is the item search; q1 the filter form on a collection page.
+  LISTING_PARAMS = %w[q q1 page per sort].freeze
+
+  # Deepest results page anonymous visitors can open. A high page number makes
+  # Postgres count past every earlier row (OFFSET), and only scrapers go that deep.
+  # Signed-in users are not limited. Override with MAX_ANONYMOUS_PAGE.
+  MAX_ANONYMOUS_PAGE = Integer(ENV.fetch("MAX_ANONYMOUS_PAGE", 100))
+
+  # Use as a before_action on paginated search and listing pages.
+  def limit_anonymous_page_depth
+    return if user_signed_in? || params[:page].to_i <= MAX_ANONYMOUS_PAGE
+
+    render "errors/sign_in_for_more_results", layout: "error", status: :forbidden,
+                                               formats: [:html], content_type: "text/html"
+  end
 
   def listing_variant?
     LISTING_PARAMS.any? { |key| params.key?(key) }

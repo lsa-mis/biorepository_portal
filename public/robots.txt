@@ -23,8 +23,8 @@ User-agent: *
 # Seconds between requests. Respected by Bing, Yandex and others; Google ignores it.
 Crawl-delay: 10
 
-# Search and listings with filters, sorting or paging (q[...] is the ransack search form,
-# also sent URL-encoded as q%5B...).
+# Search and listings with filters, sorting or paging (q[...] is the item search form and
+# q1[...] the filter form on a collection page; both are also sent URL-encoded, as q%5B...).
 Disallow: /items/search
 Disallow: /items/quick_search
 Disallow: /collections/*/search
@@ -32,6 +32,10 @@ Disallow: /*?q[
 Disallow: /*?*&q[
 Disallow: /*?q%5B
 Disallow: /*?*&q%5B
+Disallow: /*?q1[
+Disallow: /*?*&q1[
+Disallow: /*?q1%5B
+Disallow: /*?*&q1%5B
 Disallow: /*?*page=
 Disallow: /*?*per=
 Disallow: /*?*sort=

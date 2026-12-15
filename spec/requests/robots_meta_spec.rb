@@ -43,8 +43,8 @@ RSpec.describe "Search engine indexing", type: :request do
     end
 
     it "keeps filtered, sorted and paged collection listings out of the index" do
-      %w[q page per sort].each do |key|
-        get collection_path(collection), params: { key => (key == "q" ? { country_cont: "USA" } : "2") }
+      %w[q q1 page per sort].each do |key|
+        get collection_path(collection), params: { key => (key.start_with?("q") ? { country_cont: "USA" } : "2") }
         expect(robots_meta).to eq("noindex, nofollow"), "?#{key}= is indexable"
       end
     end

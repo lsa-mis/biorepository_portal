@@ -21,6 +21,9 @@ class Collection < ApplicationRecord
   has_many :items, dependent: :destroy
   has_many :collection_questions, dependent: :destroy
   has_many :app_preferences, dependent: :destroy
+
+  # The metrics page groups items by collection division; deleting a collection deletes its items.
+  after_commit { MetricsCache.clear }
   has_rich_text :long_description
   has_one_attached :image
 

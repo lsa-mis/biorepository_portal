@@ -13,6 +13,11 @@ default: &default
   timeout: 5000
   variables:
     idle_session_timeout: 300s
+    # Cancel any single query that runs longer than this. The app answers with the
+    # 503 page (rescue_from ActiveRecord::QueryCanceled) instead of tying up a database
+    # connection and a Puma thread. For a long migration or console job, run it with
+    # DB_STATEMENT_TIMEOUT=0 (no limit).
+    statement_timeout: <%= ENV.fetch("DB_STATEMENT_TIMEOUT", "30s") %>
 
 development:
   primary:
