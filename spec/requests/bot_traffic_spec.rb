@@ -10,6 +10,10 @@ RSpec.describe "Bot traffic hardening", type: :request do
   let(:turbo) { { "Accept" => "text/vnd.turbo-stream.html" } }
   let(:search_params) { { q: { country_cont: "USA" } } }
 
+  # mock_login runs the SAML callback, which looks up group membership in LDAP.
+  # CI can't reach LDAP, so the lookup would fail and the user would stay signed out.
+  before { allow(LdapLookup).to receive(:is_member_of_group?).and_return(false) }
+
   describe "anonymous checkouts" do
     it "does not create a checkout when an anonymous visitor only browses" do
       expect {
