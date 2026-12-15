@@ -1,0 +1,116 @@
+# Per-IP request limits, applied before a request reaches the app (no session,
+# controller or database work for a throttled request).
+#
+# Why: in December 2026, bot traffic from Singapore and China rose from a few hundred
+# requests to more than 160,000. Cloudflare (docs/cloudflare_setup.md) filters most of
+# it at the edge; these limits also protect the app when traffic gets past Cloudflare
+# or Cloudflare is not in front of the site.
+#
+# Who is limited: anonymous visitors only. Signed-in users and the health check are
+# never throttled.
+#
+# Counters are kept in memory, not in solid_cache: solid_cache lives in Postgres, so
+# every counted request would become a database write, which is the load we want to
+# avoid. Each Puma worker keeps its own counters, so a client can make up to
+# limit × WEB_CONCURRENCY requests before being throttled everywhere. That is accurate
+# enough to stop scrapers. Counters reset when the app restarts.
+#
+# Tuning without a deploy (set in the app's environment and restart):
+#   RACK_ATTACK_ENABLED=false             turn all of it off
+#   RACK_ATTACK_SEARCH_LIMIT=30           search requests per IP per minute
+#   RACK_ATTACK_REQUEST_LIMIT=300         all requests per IP per 5 minutes
+class Rack::Attack
+  module Limits
+    SEARCH_PERIOD = 1.minute
+    REQUEST_PERIOD = 5.minutes
+
+    # Pages that run item searches: the most expensive pages for the database.
+    SEARCH_PATHS = [
+      %r{\A/items/?\z},                   # items#index
+      %r{\A/items/(quick_)?search/?\z},   # items#search, items#quick_search
+      %r{\A/collections/[^/]+/?\z},       # collections#show (lists the collection's items)
+      %r{\A/collections/[^/]+/search/?\z},
+      %r{\A/metrics(/|\z)}                # metrics#index, metrics#map_items
+    ].freeze
+
+    # Never counted: health checks and static files.
+    EXEMPT_PATHS = %r{\A/(up|assets/|favicon|robots\.txt|icon)}
+
+    module_function
+
+    def enabled?
+      ENV.fetch("RACK_ATTACK_ENABLED", "true") != "false"
+    end
+
+    def search_limit = Integer(ENV.fetch("RACK_ATTACK_SEARCH_LIMIT", 30))
+    def request_limit = Integer(ENV.fetch("RACK_ATTACK_REQUEST_LIMIT", 300))
+
+    def search_path?(path)
+      SEARCH_PATHS.any? { |pattern| pattern.match?(path) }
+    end
+  end
+
+  Rack::Attack.enabled = Limits.enabled? && !Rails.env.test? # specs turn it on themselves
+  Rack::Attack.cache.store = ActiveSupport::Cache::MemoryStore.new(size: 32.megabytes)
+
+  # Devise keeps the signed-in user's id in the session cookie under this key.
+  # Reading it decodes the cookie; it does not query the database.
+  def self.signed_in?(req)
+    session = req.env["rack.session"]
+    session.respond_to?(:[]) && session["warden.user.user.key"].present?
+  end
+
+  # The client IP as Rails sees it (request.remote_ip): proxy headers are only trusted
+  # from trusted proxies. cloudflare-rails adds Cloudflare to those, when installed.
+  def self.client_ip(req)
+    (req.env["action_dispatch.remote_ip"] || req.ip).to_s
+  end
+
+  ### Safelists (never blocked or throttled)
+
+  safelist("exempt paths") { |req| Limits::EXEMPT_PATHS.match?(req.path) }
+  safelist("signed-in users") { |req| signed_in?(req) }
+
+  ### Blocklist
+
+  # Browsers always send a User-Agent; requests without one are scripts.
+  blocklist("no user agent") { |req| req.user_agent.to_s.strip.empty? }
+
+  ### Throttles (per IP)
+
+  throttle("search/ip", limit: ->(_req) { Limits.search_limit }, period: Limits::SEARCH_PERIOD) do |req|
+    client_ip(req) if Limits.search_path?(req.path)
+  end
+
+  throttle("requests/ip", limit: ->(_req) { Limits.request_limit }, period: Limits::REQUEST_PERIOD) do |req|
+    client_ip(req)
+  end
+
+  ### Responses
+
+  self.throttled_responder = lambda do |request|
+    match = request.env["rack.attack.match_data"] || {}
+    retry_after = (match[:period] || 60).to_i
+    body = <<~HTML
+      <!DOCTYPE html>
+      <html lang="en"><head><meta charset="utf-8"><title>Too many requests</title></head>
+      <body><h1>Too many requests</h1>
+      <p>You have made too many requests in a short time. Please wait a minute and try again.
+      Signed-in users are not limited.</p></body></html>
+    HTML
+    [429, { "content-type" => "text/html; charset=utf-8", "retry-after" => retry_after.to_s }, [body]]
+  end
+
+  self.blocklisted_responder = lambda do |_request|
+    [403, { "content-type" => "text/plain; charset=utf-8" }, ["Forbidden\n"]]
+  end
+end
+
+# One log line per rejected request, to see who is limited and tune the numbers.
+ActiveSupport::Notifications.subscribe(/\A(throttle|blocklist)\.rack_attack\z/) do |_name, _start, _finish, _id, payload|
+  req = payload[:request]
+  Rails.logger.warn(
+    "[rack-attack] #{req.env['rack.attack.match_type']} #{req.env['rack.attack.matched']} " \
+    "ip=#{Rack::Attack.client_ip(req)} path=#{req.path} ua=#{req.user_agent.to_s.truncate(120).inspect}"
+  )
+end

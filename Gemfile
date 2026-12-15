@@ -73,6 +73,8 @@ gem 'solid_cache'
 gem 'lsa_tdx_feedback'
 gem 'chartkick', '>= 5.2.1'
 gem 'groupdate', '>= 6.8'
+# Per-IP request throttling before requests reach the app (see config/initializers/rack_attack.rb)
+gem "rack-attack", "~> 6.7"
 
 group :development, :test do
   # See https://guides.rubyonrails.org/debugging_rails_applications.html#debugging-with-the-debug-gem

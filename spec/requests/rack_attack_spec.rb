@@ -1,0 +1,91 @@
+require "rails_helper"
+
+# Per-IP limits from config/initializers/rack_attack.rb. Rack::Attack is off in the test
+# environment, so other request specs are never throttled; these examples turn it on
+# with small limits and fresh counters.
+RSpec.describe "Rack::Attack request limits", type: :request do
+  let(:browser) { { "User-Agent" => "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 Safari/605.1.15" } }
+  let(:search_limit) { 3 }
+  let(:request_limit) { 6 }
+
+  before do
+    Rack::Attack.enabled = true
+    Rack::Attack.reset!
+    allow(Rack::Attack::Limits).to receive(:search_limit).and_return(search_limit)
+    allow(Rack::Attack::Limits).to receive(:request_limit).and_return(request_limit)
+  end
+
+  after do
+    Rack::Attack.reset!
+    Rack::Attack.enabled = false
+  end
+
+  def search(ip: "203.0.113.10", headers: browser)
+    get search_items_path, headers: headers, env: { "REMOTE_ADDR" => ip }
+  end
+
+  it "answers 429 once an IP exceeds the search limit" do
+    search_limit.times do
+      search
+      expect(response).not_to have_http_status(:too_many_requests)
+    end
+
+    search
+    expect(response).to have_http_status(:too_many_requests)
+    expect(response.headers["retry-after"]).to eq("60")
+    expect(response.body).to include("Too many requests")
+  end
+
+  it "applies the search limit to every search page" do
+    collection = FactoryBot.create(:collection)
+    paths = [items_path, quick_search_items_path, collection_path(collection), metrics_path]
+
+    paths.each { |path| get path, headers: browser, env: { "REMOTE_ADDR" => "203.0.113.10" } }
+
+    expect(response).to have_http_status(:too_many_requests) # 4 search requests, limit 3
+  end
+
+  it "counts each IP separately" do
+    (search_limit + 1).times { search(ip: "203.0.113.10") }
+    expect(response).to have_http_status(:too_many_requests)
+
+    search(ip: "203.0.113.20")
+    expect(response).not_to have_http_status(:too_many_requests)
+  end
+
+  it "limits all requests per IP, not only searches" do
+    request_limit.times do
+      get faqs_path, headers: browser, env: { "REMOTE_ADDR" => "203.0.113.10" }
+      expect(response).to have_http_status(:ok)
+    end
+
+    get faqs_path, headers: browser, env: { "REMOTE_ADDR" => "203.0.113.10" }
+    expect(response).to have_http_status(:too_many_requests)
+  end
+
+  it "never limits signed-in users" do
+    allow(LdapLookup).to receive(:is_member_of_group?).and_return(false)
+    # mock_login's callback request sends no User-Agent, so sign in with limits paused.
+    Rack::Attack.enabled = false
+    mock_login(FactoryBot.create(:user))
+    Rack::Attack.enabled = true
+
+    (request_limit + 2).times do
+      get search_items_path, headers: browser
+      expect(response).not_to have_http_status(:too_many_requests)
+    end
+  end
+
+  it "blocks requests without a User-Agent" do
+    search(headers: {})
+
+    expect(response).to have_http_status(:forbidden)
+  end
+
+  it "never limits or blocks the health check" do
+    (request_limit + 2).times do
+      get rails_health_check_path, env: { "REMOTE_ADDR" => "203.0.113.10" } # no User-Agent
+      expect(response).to have_http_status(:ok)
+    end
+  end
+end
