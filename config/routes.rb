@@ -39,10 +39,10 @@ Rails.application.routes.draw do
     end
   end
 
-  get 'app_preference/:name/:global', to: 'app_preferences#delete_preference', as: :delete_preference
+  delete 'app_preference/:name/:global', to: 'app_preferences#delete_preference', as: :delete_preference
   get 'app_preferences/app_prefs', to: 'app_preferences#app_prefs', as: :app_prefs
   post 'app_preferences/app_prefs', to: 'app_preferences#save_app_prefs'
-  get 'app_preferences/delete_image/:pref_id', to: 'app_preferences#delete_image', as: :delete_image_app_prefs
+  delete 'app_preferences/delete_image/:pref_id', to: 'app_preferences#delete_image', as: :delete_image_app_prefs
   resources :app_preferences
 
   resources :information_requests, only: [:new, :show]
@@ -110,11 +110,9 @@ Rails.application.routes.draw do
     resources :collection_answers, module: :collections, only: [:edit, :update]
 
   end
-  get "delete_image/:id", to: "collections#delete_image", as: :collection_delete_image
-  get "collection/:id/items", to: "collections#items", as: :collection_items
-  get 'add_item_to_checkout/:item_id', to: 'collections#add_item_to_checkout', as: :add_item_to_checkout
+  delete "delete_image/:id", to: "collections#delete_image", as: :collection_delete_image
 
-  get 'application/delete_attachment/:id', to: 'application#delete_attachment', as: :delete_attachment
+  delete 'application/delete_attachment/:id', to: 'application#delete_attachment', as: :delete_attachment
 
   resources :saved_searches, only: [:index, :edit, :update, :destroy] do
     member do

@@ -136,7 +136,7 @@ class AppPreferencesController < ApplicationController
 
     respond_to do |format|
       if @app_preferences.destroy_all
-        format.html { redirect_to app_preferences_path, notice: "Preference was deleted." }
+        format.html { redirect_to app_preferences_path, notice: "Preference was deleted.", status: :see_other }
       else
         format.html { render :app_preferences_path, status: :unprocessable_entity }
       end
@@ -154,7 +154,7 @@ class AppPreferencesController < ApplicationController
       flash[:alert] = "No image found to delete."
     end
     
-    redirect_to app_prefs_path
+    redirect_to app_prefs_path, status: :see_other
   end
 
   private

@@ -20,5 +20,7 @@
 #  fk_rails_...  (checkout_id => checkouts.id)
 #
 class NoLongerAvailable < ApplicationRecord
-  belongs_to :checkout
+  # touch: any change to a cart entry counts as cart activity (checkouts.updated_at),
+  # which AnonymousCheckoutPurger uses to find abandoned carts.
+  belongs_to :checkout, touch: true
 end

@@ -102,7 +102,7 @@ class CollectionsController < ApplicationController
     @collection.image.purge if @collection.image.attached?
     respond_to do |format|
       format.turbo_stream { render turbo_stream: turbo_stream.replace("collection_image", partial: "collections/collection_image", locals: { collection: @collection }) }
-      format.html { redirect_to edit_collection_path(@collection), notice: "Image deleted successfully." }
+      format.html { redirect_to edit_collection_path(@collection), notice: "Image deleted successfully.", status: :see_other }
     end
   end
 
