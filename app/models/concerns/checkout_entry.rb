@@ -24,6 +24,13 @@ module CheckoutEntry
 
   def lock_checkout_for_entry_change
     # A checkout_id change touches both the old and the new checkout.
-    Checkout.lock_for_entry_changes([checkout_id_in_database, checkout_id])
+    locked_ids = Checkout.lock_for_entry_changes([checkout_id_in_database, checkout_id])
+
+    # Writing a row that points at a deleted checkout would fail on the foreign key.
+    # Raise a specific error before the INSERT/UPDATE instead, so callers can recover.
+    # (An update or destroy of an existing entry needs no check: if its checkout is
+    # gone, the purger deleted the entry too, and the statement changes nothing.)
+    writes_checkout_id = new_record? || will_save_change_to_checkout_id?
+    raise Checkout::Gone, checkout_id if writes_checkout_id && !locked_ids.include?(checkout_id)
   end
 end

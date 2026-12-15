@@ -7,6 +7,8 @@ class ApplicationController < ActionController::Base
     rescue_from ActiveRecord::QueryCanceled, with: :render_503
   end
   rescue_from Pundit::NotAuthorizedError, with: :user_not_authorized
+  # Declared after rescue_from StandardError, so it takes precedence.
+  rescue_from Checkout::Gone, with: :checkout_gone
 
   # Only allow modern browsers supporting webp images, web push, badges, import maps, CSS nesting, and CSS :has.
   # allow_browser versions: :modern
@@ -187,6 +189,44 @@ end
 
     @checkout.save!
     session[:checkout_id] = @checkout.id
+  end
+
+  # Saves @checkout if needed and runs the block, which adds to the cart.
+  #
+  # @checkout was loaded at the start of the request, so the purger may have deleted
+  # it since (an anonymous cart that had just expired). @checkout still reports
+  # persisted?, so persist_checkout! can't tell. The entry's checkout lock can: it
+  # raises Checkout::Gone before the INSERT. Then the visitor gets a new cart and the
+  # block runs once more against it.
+  def with_persisted_checkout
+    retried = false
+    begin
+      persist_checkout!
+      yield
+    rescue Checkout::Gone
+      raise if retried
+
+      retried = true
+      start_new_checkout
+      retry
+    end
+  end
+
+  def start_new_checkout
+    session.delete(:checkout_id)
+    @checkout = Checkout.new(user: current_user)
+  end
+
+  # Any other cart write that hit a deleted checkout (for example the availability
+  # check on the checkout page). The cart and its entries are gone, so continue with
+  # a new, empty one.
+  def checkout_gone
+    start_new_checkout
+    if request.get?
+      redirect_to request.fullpath, status: :see_other
+    else
+      redirect_to checkout_path, alert: "Your cart had expired. Please try again.", status: :see_other
+    end
   end
 
   def set_checkout_active_count

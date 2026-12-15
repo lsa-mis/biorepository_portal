@@ -25,12 +25,25 @@ class Checkout < ApplicationRecord
 
   belongs_to :user, optional: true
 
+  # Raised when an entry is about to be added to a checkout that no longer exists,
+  # typically because AnonymousCheckoutPurger deleted the cart after the request
+  # loaded it. Callers that add to the visitor's cart can start a new one and retry
+  # (see ApplicationController#with_persisted_checkout).
+  class Gone < StandardError
+    def initialize(checkout_id)
+      super("Checkout #{checkout_id} no longer exists")
+    end
+  end
+
   # Locks checkout rows (FOR UPDATE, in id order) before their entries change, so the
   # lock order matches AnonymousCheckoutPurger: checkout first, then entries. Call it
   # inside the transaction that changes the entries. See CheckoutEntry.
+  #
+  # Returns the ids that still exist. A row the purger deleted is simply missing; once
+  # this returns, nobody can delete the locked rows until the transaction ends.
   def self.lock_for_entry_changes(ids)
     ids = Array(ids).compact.uniq.sort
-    return if ids.empty?
+    return [] if ids.empty?
 
     raise "Checkout.lock_for_entry_changes must run inside a transaction" unless connection.transaction_open?
 
