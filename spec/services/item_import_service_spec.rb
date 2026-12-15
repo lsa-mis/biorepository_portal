@@ -22,9 +22,11 @@ RSpec.describe ItemImportService do
 
   after { csv_file.close! }
 
-  def import(rows, header: %w[occurrenceID catalogNumber month eventDate decimalLatitude decimalLongitude individualCount preparations])
+  # bom: start the file with a UTF-8 byte order mark, as Excel's "CSV UTF-8" does.
+  def import(rows, header: %w[occurrenceID catalogNumber month eventDate decimalLatitude decimalLongitude individualCount preparations], bom: false)
     csv_file.rewind
     csv_file.truncate(0) # each call imports only its own rows
+    csv_file.write("﻿") if bom
     csv_file.write(CSV.generate { |csv| ([header] + rows).each { |row| csv << row } })
     csv_file.flush
     upload = Rack::Test::UploadedFile.new(csv_file.path, 'text/csv', original_filename: 'occurrence.csv')
@@ -123,8 +125,8 @@ RSpec.describe ItemImportService do
   end
 
   it 'handles a file saved with a UTF-8 byte order mark' do
-    csv_file.write("﻿")
-    import([['occ-1', 'CAT-1', '', '', '', '', '', 'Whole']])
+    import([['occ-1', 'CAT-1', '', '', '', '', '', 'Whole']], bom: true)
+    expect(File.binread(csv_file.path, 3).bytes).to eq([0xEF, 0xBB, 0xBF]) # the file really starts with a BOM
 
     expect(Item.find_by(occurrence_id: 'occ-1')).to be_present
   end
