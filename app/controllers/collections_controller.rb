@@ -1,6 +1,9 @@
 class CollectionsController < ApplicationController
   before_action :set_collection, only: %i[ show edit update destroy search ]
   skip_before_action :authenticate_user!, only: [ :index, :show, :search ]
+  # The plain collection page is indexed; its filtered, sorted or paged variants are not.
+  # (One declaration: a second before_action for the same method would replace this one.)
+  before_action :noindex_page!, only: %i[ show search ], if: -> { action_name == "search" || listing_variant? }
 
   # GET /collections or /collections.json
   def index
@@ -124,6 +127,7 @@ class CollectionsController < ApplicationController
     errors = 0
     errors += run_import(ItemImportService, occurrence_file, collection, 'Item') if occurrence_file
     errors += run_import(IdentificationImportService, identification_file, collection, 'Identification') if identification_file
+    MetricsCache.clear # the metrics reports over all items changed
 
     if errors > 0
       flash[:alert] = "Import finished with #{errors} error(s). Please check reports for details"

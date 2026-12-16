@@ -16,18 +16,45 @@ RSpec.describe 'Metrics map_items', type: :request do
     expect(map_item_ids).to contain_exactly(bird_item.id, fish_item.id)
   end
 
+  context 'without signing in' do
+    it 'refuses the map of a search' do
+      get map_items_path(format: :json), params: { q: { catalog_number_cont: 'BIRD' } }
+      expect(response).to have_http_status(:unauthorized)
+    end
+
+    it 'shows a sign-in link instead of the map of a search' do
+      get metrics_path, params: { q: { catalog_number_cont: 'BIRD' } }
+      expect(response.body).to include('to see the map of these search results')
+      expect(response.body).not_to include('data-controller="items-map"')
+    end
+
+    it 'shows the map over all items' do
+      get metrics_path
+      expect(response.body).to include('data-controller="items-map"')
+    end
+  end
+
+  # The map of a search needs sign-in
+  def sign_in_user
+    allow(LdapLookup).to receive(:is_member_of_group?).and_return(false)
+    mock_login(FactoryBot.create(:user))
+  end
+
   it 'returns only items matching a search query' do
+    sign_in_user
     get map_items_path(format: :json), params: { q: { catalog_number_cont: 'BIRD' } }
     expect(map_item_ids).to contain_exactly(bird_item.id)
   end
 
   it 'returns only items matching advanced search groupings' do
+    sign_in_user
     params = { q: { groupings: { '0' => { '0' => { 'field' => 'catalog_number_i_cont_any', 'value' => 'fish' } } } } }
     get map_items_path(format: :json), params: params
     expect(map_item_ids).to contain_exactly(fish_item.id)
   end
 
   it 'passes the search query to the map data url' do
+    sign_in_user
     get metrics_path, params: { q: { catalog_number_cont: 'BIRD' } }
     expect(response).to have_http_status(:ok)
     expect(response.body).to include('Search Results Map')

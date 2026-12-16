@@ -37,7 +37,7 @@ CollectionsController#import ── checks: super admin, files present, .csv, na
         │
         ├─► ItemImportService            (occurrence file, always first)
         │     ├─ create/update items
-        │     ├─ replace each item's preparations
+        │     ├─ sync each item's preparations in place
         │     └─ delete the collection's items that are not in the file
         │
         ├─► IdentificationImportService  (identification file)
@@ -180,7 +180,7 @@ The file is read with headers, and a UTF-8 byte order mark (as Excel writes it) 
 5. **Assign fields.** Each mapped column is assigned using the type rules in the table above. An **empty cell clears the field** (sets it to `NULL`). Columns missing from the file leave the field as it is.
 6. **No preparations → no item.** If the `preparations` cell is empty, an existing item is **deleted** (`item.destroy`) and a new one is not created. Items without preparations are not kept in the portal.
 7. **Save the item.** Validations: `collection_id` is present, and `occurrence_id` is present and unique within the collection. If saving fails, an error is recorded and the row's preparations are not touched.
-8. **Replace preparations.** All existing preparations of the item are deleted (`delete_all`), and new ones are created from the cell (see below).
+8. **Sync preparations.** The preparations in the cell are compared with the item's existing preparations and updated in place: matched ones are updated, new ones created, and ones no longer listed deleted (see below).
 
 If the same occurrence id appears on two rows, the later row updates the item the earlier row created.
 
@@ -201,7 +201,26 @@ Example: `Whole - 1: BC1: in ethanol; Tissue - 2: BC2`
 | Barcode | Second `:` part, trimmed (optional) |
 | Description | Third `:` part, trimmed (optional). On screen, only the text before the first `\|` is shown. |
 
-Because all preparations are deleted and recreated on every import, **preparation ids change on every import**, even when nothing in the data changed. [Section 8](#8-effects-on-other-data) explains why that matters.
+#### How file entries are matched to existing preparations
+
+The file has no preparation ids, so `ItemImportService#match_preparations` pairs each entry with at most one existing preparation of the item. It runs three passes, from strictest to loosest, so an entry claims its exact counterpart before a looser rule can take it:
+
+| Pass | Matches when | Typical case |
+|---|---|---|
+| 1 | Same prep type, barcode and description | Unchanged (the count may differ) |
+| 2 | Same prep type and the same barcode, which is present | Description edited |
+| 3 | Same prep type, and at least one side has no barcode | Barcode added or removed, or neither has one. Ties go in file order against database order. |
+
+Then, in one transaction per item:
+
+- **Matched** preparations get the file's count, barcode and description. They **keep their id**. If nothing changed, nothing is written.
+- **Unmatched entries** are created as new preparations.
+- **Existing preparations that nothing matched** are deleted.
+- If any preparation fails to save, the whole transaction is rolled back and the item keeps the preparations it had before. The failure is reported as an error.
+
+**Two different barcodes always mean two different preparations.** If a preparation's barcode changes from `BC1` to `BC2`, the old preparation is deleted and a new one is created. Prep types are compared exactly, so changing the type (including its spelling or capitalization) also counts as a new preparation.
+
+Cart rows point to preparations by id, so they are unaffected by imports that don't remove the preparation. [Section 8](#8-effects-on-other-data) has the details.
 
 ### Dates
 
@@ -267,11 +286,12 @@ An error on one row doesn't stop the import. The remaining rows are still proces
 
 ## 8. Effects on other data
 
-Deleting or recreating rows affects carts and requests:
+Deleting or changing rows affects carts and requests:
 
 | Import action | Effect |
 |---|---|
-| Preparations recreated (every imported item) | Cart rows (`requestables`) pointing to the old preparations get `preparation_id = NULL` (foreign key `on_delete: :nullify`). They disappear from the cart, and on the user's next visit to the checkout page they move to **Temporarily Unavailable**, even if the preparation is still in stock. See [Checkout §5](checkout.md#5-unavailable-and-no-longer-available-items). |
+| Preparation matched and updated in place | Carts keep it. A lower count is applied to cart rows on the user's next checkout visit. |
+| Preparation deleted (no longer listed, or its barcode or prep type changed) | Cart rows pointing to it get `preparation_id = NULL` (foreign key `on_delete: :nullify`). They disappear from the cart, and on the user's next checkout visit they move to **Temporarily Unavailable**. See [Checkout §5](checkout.md#5-unavailable-and-no-longer-available-items). |
 | Preparation count set to 0 | The item page shows the preparation as unavailable, and cart rows move to Temporarily Unavailable on the next checkout visit. |
 | Item deleted (not in the file, or no preparations) | Its preparations and identifications are deleted. Cart rows get `item_id = NULL` and later show under **No Longer Available**. `unavailables` rows for the item are deleted (foreign key cascade). |
 | Any | Loan and information requests already sent are **not** affected. They store a text copy of the items. |
@@ -299,17 +319,16 @@ The home page's item count (`number_of_items_to_loan`) is cached for 10 hours an
 
 | # | Gap | Effect |
 |---|---|---|
-| 1 | Preparations are deleted and recreated for every imported item, even when unchanged. | Preparation ids change on each import, so every cart row for those items moves to Temporarily Unavailable ([section 8](#8-effects-on-other-data)). Updating preparations in place, matched on item and prep type (or barcode), would avoid this. |
-| 2 | A prep type is cut at its first `-`, and the count is whatever follows it. | `Skin-Skeleton - 1` becomes type `Skin` with count 0. |
-| 3 | Only the first three `:` parts of a preparation are read. | A description containing `:` is cut off. |
-| 4 | All `"` characters are removed from occurrence values. | Text such as `12" long` loses the quote mark. |
-| 5 | Saving an item and replacing its preparations are not one transaction. | If a preparation fails to save, the item keeps only the preparations that did save, and the old ones are already gone. |
-| 6 | The occurrence file is a full snapshot with no safeguard. | Uploading a partial or wrong file (for example, another collection's export) deletes most of the collection's items. A confirmation step, or a limit on how many items an import may delete, would protect against this. |
-| 7 | The import runs inside the web request. | Large files can take minutes. A proxy or server timeout can cut the request off while the import keeps running or stops part-way. Moving it to a background job would avoid this. |
-| 8 | `modified` and `georeferencedDate` use `Date.parse` without error reporting, unlike `eventDate`. | Bad values silently become empty. |
-| 9 | Occurrence ids in the identification file that don't exist in the collection are only written to the server log. | They don't appear in the import report. |
-| 10 | File names are matched with a plain substring check. | A file named, for example, `occurrence_identification.csv` is used for both imports. |
-| 11 | `map_fields` can only be changed through seeds or the console. | Adding a column needs a developer. |
+| 1 | A prep type is cut at its first `-`, and the count is whatever follows it. | `Skin-Skeleton - 1` becomes type `Skin` with count 0. |
+| 2 | Only the first three `:` parts of a preparation are read. | A description containing `:` is cut off. |
+| 3 | All `"` characters are removed from occurrence values. | Text such as `12" long` loses the quote mark. |
+| 4 | Saving an item and syncing its preparations are separate steps. | If the preparations fail to save, the item's own field changes are kept. Its preparations stay as they were before the import. |
+| 5 | The occurrence file is a full snapshot with no safeguard. | Uploading a partial or wrong file (for example, another collection's export) deletes most of the collection's items. A confirmation step, or a limit on how many items an import may delete, would protect against this. |
+| 6 | The import runs inside the web request. | Large files can take minutes. A proxy or server timeout can cut the request off while the import keeps running or stops part-way. Moving it to a background job would avoid this. |
+| 7 | `modified` and `georeferencedDate` use `Date.parse` without error reporting, unlike `eventDate`. | Bad values silently become empty. |
+| 8 | Occurrence ids in the identification file that don't exist in the collection are only written to the server log. | They don't appear in the import report. |
+| 9 | File names are matched with a plain substring check. | A file named, for example, `occurrence_identification.csv` is used for both imports. |
+| 10 | `map_fields` can only be changed through seeds or the console. | Adding a column needs a developer. |
 
 ---
 

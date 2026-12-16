@@ -1,6 +1,16 @@
-<%# Map of item collection locations, loaded from the map_items JSON for the current search %>
-<div data-controller="items-map"
-     data-items-map-url-value="<%= map_items_path(q: @search_query, format: :json) %>"
-     data-items-map-search-url-value="<%= search_items_path(q: @search_query) %>"
-     style="height: 600px;"
-     role="region" aria-label="Map of item collection locations"></div>
+<%# Map of item collection locations, loaded from the map_items JSON for the current search.
+    The map of a search needs sign-in (MetricsController); the map over all items does not. %>
+<% if @search_query.present? && !user_signed_in? %>
+  <div class="border rounded p-4 text-center" role="region" aria-label="Map of item collection locations">
+    <p class="mb-0">
+      <%= link_to "Sign in", new_user_session_path, data: { turbo: false }, class: "link_to" %>
+      to see the map of these search results.
+    </p>
+  </div>
+<% else %>
+  <div data-controller="items-map"
+       data-items-map-url-value="<%= map_items_path(q: @search_query, format: :json) %>"
+       data-items-map-search-url-value="<%= search_items_path(q: @search_query) %>"
+       style="height: 600px;"
+       role="region" aria-label="Map of item collection locations"></div>
+<% end %>

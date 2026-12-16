@@ -2,14 +2,27 @@ class MetricsController < ApplicationController
   include ActiveFiltersHelper
   include SearchGroupings
   skip_before_action :authenticate_user!
+  before_action :noindex_page!
+  # The map over all items is cached, so anyone can see it. The map of a search is
+  # computed on every request, so it needs sign-in (see _items_map).
+  before_action -> { require_sign_in!("Please sign in to see the map of search results.") },
+                only: :map_items, if: -> { params[:q].present? }
 
   # All reports on one page: the map, items by collection and items in all collections
   def index
     authorize :metric
-    setup_search_summary
-    load_mapped_items
-    load_items_by_collection
-    load_items_in_all_collections
+    # Keep the untransformed search query for links back to the search and to the map data
+    @search_query = params[:q].present? ? params[:q].to_unsafe_h : nil
+
+    # The reports over all items are the same for every visitor, so they are cached (see MetricsCache)
+    reports = params[:q].present? ? build_reports : MetricsCache.fetch(MetricsCache::REPORTS_KEY) { build_reports }
+    reports.each { |name, value| instance_variable_set(:"@#{name}", value) }
+    @preparation_counts_by_collection = Collection.order(:division).map do |collection|
+      [collection, @preparation_counts_by_division[collection.division] || {}]
+    end
+
+    setup_dynamic_fields
+    @active_filters = format_active_filters(dynamic_fields: @dynamic_fields)
   end
 
   # Map data for the items map on the index page.
@@ -17,12 +30,32 @@ class MetricsController < ApplicationController
   # Each point is [latitude, longitude, item count, id of an item at that location].
   def map_items
     authorize :metric
-    locations = mappable_items.group(:decimal_latitude, :decimal_longitude)
-                              .pluck(:decimal_latitude, :decimal_longitude, Arel.sql("COUNT(*)"), Arel.sql("MIN(items.id)"))
+    locations = if params[:q].present?
+      map_locations
+    else
+      MetricsCache.fetch(MetricsCache::MAP_KEY) { map_locations }
+    end
     render json: locations
   end
 
   private
+
+  # Everything index shows that comes from item data, as plain values that can be cached
+  REPORTS = %i[total_items collections mapped_items items_by_collection collection_ids_by_division
+               preparation_counts_by_division items_by_year items_by_country items_by_recorder].freeze
+
+  def build_reports
+    load_search_summary_counts
+    load_mapped_items
+    load_items_by_collection
+    load_items_in_all_collections
+    REPORTS.index_with { |name| instance_variable_get(:"@#{name}") }
+  end
+
+  def map_locations
+    mappable_items.group(:decimal_latitude, :decimal_longitude)
+                  .pluck(:decimal_latitude, :decimal_longitude, Arel.sql("COUNT(*)"), Arel.sql("MIN(items.id)"))
+  end
 
   # Every collection is listed, with 0 when none of its items match the search
   def load_items_by_collection
@@ -39,11 +72,8 @@ class MetricsController < ApplicationController
     preparation_counts = search_items.joins(:collection).left_joins(:preparations)
                                      .group("collections.division", Arel.sql(prep_group))
                                      .pluck("collections.division", Arel.sql(prep_label), Arel.sql("COUNT(DISTINCT items.id)"))
-    counts_by_division = preparation_counts.each_with_object({}) do |(division, preparation_type, count), grouped|
+    @preparation_counts_by_division = preparation_counts.each_with_object({}) do |(division, preparation_type, count), grouped|
       (grouped[division] ||= {})[preparation_type] = count if count.positive?
-    end
-    @preparation_counts_by_collection = Collection.order(:division).map do |collection|
-      [collection, counts_by_division[collection.division] || {}]
     end
   end
 
@@ -75,14 +105,10 @@ class MetricsController < ApplicationController
     end
   end
 
-  # Search query, selected filters and item counts shown above a report, as on the search results page
-  def setup_search_summary
-    # Keep the untransformed search query for links back to the search and to the map data
-    @search_query = params[:q].present? ? params[:q].to_unsafe_h : nil
+  # Item counts shown above a report, as on the search results page
+  def load_search_summary_counts
     @total_items = search_items.count
     @collections = Collection.where(id: search_items.select(:collection_id)).order(:division).pluck(:division).join(", ")
-    setup_dynamic_fields
-    @active_filters = format_active_filters(dynamic_fields: @dynamic_fields)
   end
 
   # Item counts grouped by a text column; blank values are counted as "Not available".

@@ -2,7 +2,7 @@
   <div class="d-flex justify-content-between align-items-center mb-4">
     <h2>Curated Search Templates</h2>
     <% if is_admin? %>
-      <%= link_to "New Search Template", search_items_path, class: "btn btn-primary" %>
+      <%= link_to "New Search Template", search_items_path, rel: "nofollow", class: "btn btn-primary" %>
     <% end %>
   </div>
 <% end %>
@@ -36,7 +36,7 @@
             </td>
           <% end %>
           <td class="text-start align-middle">
-            <%= link_to saved_search.name, search_items_path(q: saved_search.search_params), class: "link_to", data: { turbo_frame: "_top" } %>
+            <%= link_to saved_search.name, search_items_path(q: saved_search.search_params), rel: "nofollow", class: "link_to", data: { turbo_frame: "_top" } %>
           </td>
           <td class="text-start align-middle">
             <% if saved_search.filters.present? %>

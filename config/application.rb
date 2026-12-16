@@ -25,5 +25,10 @@ module BiorepositoryPortal
     config.time_zone = 'Eastern Time (US & Canada)'
     # config.eager_load_paths << Rails.root.join("extras")
     config.active_support.to_time_preserves_timezone = :zone
+
+    # Whether search engines may index the site. Only production should appear in
+    # Google; staging and every other environment get noindex on all pages.
+    # See ApplicationController#robots_directive.
+    config.x.search_engine_indexing = Rails.env.production?
   end
 end
