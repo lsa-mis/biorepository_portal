@@ -281,7 +281,11 @@ end
   # Remember the page a signed-out visitor is on, so signing in returns there.
   # Pages that need sign-in are remembered by Devise itself when it redirects to sign in.
   def store_return_location
-    store_location_for(:user, request.fullpath)
+    if controller_name == "items" && action_name == "quick_search"
+      session.delete("user_return_to")
+    else
+      store_location_for(:user, request.fullpath)
+    end
   end
 
   # Full pages only: not JSON, CSV, Turbo Stream or Turbo Frame requests, nor the sign-in pages.
