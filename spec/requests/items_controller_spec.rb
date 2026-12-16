@@ -268,7 +268,12 @@ RSpec.describe ItemsController, type: :request do
 
   describe 'GET /export_to_csv' do
     context 'when authenticated' do
-      before { mock_login(user) }
+      # mock_login runs the SAML callback, which looks up group membership in LDAP
+      # (unreachable on CI, so the sign-in would fail and the export redirect to sign in).
+      before do
+        allow(LdapLookup).to receive(:is_member_of_group?).and_return(false)
+        mock_login(user)
+      end
 
       it 'exports items to CSV successfully' do
         get export_to_csv_path, params: { format: 'csv' }
