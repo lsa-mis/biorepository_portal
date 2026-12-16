@@ -19,6 +19,7 @@
 #   RACK_ATTACK_ENABLED=false             turn all of it off
 #   RACK_ATTACK_SEARCH_LIMIT=30           search requests per IP per minute
 #   RACK_ATTACK_REQUEST_LIMIT=300         all requests per IP per 5 minutes
+#   RACK_ATTACK_AUTH_LIMIT=30             sign-in requests per IP per 5 minutes
 class Rack::Attack
   module Limits
     SEARCH_PERIOD = 1.minute
@@ -33,6 +34,11 @@ class Rack::Attack
       %r{\A/metrics(/|\z)}                # metrics#index, metrics#map_items
     ].freeze
 
+    # The sign-in flow: the sign-in page, the start of SAML login and its callback.
+    # The visitor is anonymous until the callback finishes, so these have their own
+    # counter; otherwise a throttled visitor could not sign in to escape the limits.
+    AUTH_PATHS = %r{\A/users/(sign_in|auth/saml|auth/saml/callback)(\.[^/.]+)?/?\z}
+
     # Never counted: health checks and static files.
     EXEMPT_PATHS = %r{\A/(up|assets/|favicon|robots\.txt|icon)}
 
@@ -44,6 +50,12 @@ class Rack::Attack
 
     def search_limit = Integer(ENV.fetch("RACK_ATTACK_SEARCH_LIMIT", 30))
     def request_limit = Integer(ENV.fetch("RACK_ATTACK_REQUEST_LIMIT", 300))
+    # One sign-in is about three requests (page, SAML start, callback).
+    def auth_limit = Integer(ENV.fetch("RACK_ATTACK_AUTH_LIMIT", 30))
+
+    def auth_path?(path)
+      AUTH_PATHS.match?(path.squeeze("/"))
+    end
 
     # The router accepts other spellings of the same route. Rack::Attack already passes
     # the path through the router's normalizer (repeated and trailing slashes); the
@@ -95,7 +107,13 @@ class Rack::Attack
   end
 
   throttle("requests/ip", limit: ->(_req) { Limits.request_limit }, period: Limits::REQUEST_PERIOD) do |req|
-    client_ip(req)
+    client_ip(req) unless Limits.auth_path?(req.path)
+  end
+
+  # Separate from requests/ip, so the "sign in" escape in the 429 message keeps working;
+  # still limited, so bots can't hammer the sign-in endpoints instead.
+  throttle("auth/ip", limit: ->(_req) { Limits.auth_limit }, period: Limits::REQUEST_PERIOD) do |req|
+    client_ip(req) if Limits.auth_path?(req.path)
   end
 
   ### Responses
