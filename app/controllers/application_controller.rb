@@ -239,10 +239,15 @@ end
         requestable.destroy
       end
     end
-    @checkout.unavailables.each do |unavailable|
-      preparation = Preparation.find_by(item: unavailable.item, prep_type: unavailable.preparation_type)
-      if preparation.present?
-        if preparation.count > 0 && @checkout.requestables.find_by(preparation_id: preparation.id).present?
+    # Preparations and cart entries are loaded once for all unavailable items, not per item.
+    unavailables = @checkout.unavailables.to_a
+    if unavailables.any?
+      preparations = Preparation.where(item_id: unavailables.map(&:item_id)).order(:id)
+                                .each_with_object({}) { |prep, by_key| by_key[[prep.item_id, prep.prep_type]] ||= prep }
+      in_cart = @checkout.requestables.where.not(preparation_id: nil).pluck(:preparation_id).to_set
+      unavailables.each do |unavailable|
+        preparation = preparations[[unavailable.item_id, unavailable.preparation_type]]
+        if preparation.present? && preparation.count > 0 && in_cart.include?(preparation.id)
           unavailable.destroy
         end
       end

@@ -212,4 +212,53 @@ RSpec.describe CheckoutController, type: :request do
       expect(Checkout.last.user_id).to eq(user.id)
     end
   end
+
+  describe "temporarily unavailable items" do
+    let(:turbo) { { "Accept" => "text/vnd.turbo-stream.html" } }
+
+    def unavailable_item(division:, scientific_name:, count:)
+      other_collection = FactoryBot.create(:collection, division: division, admin_group: "#{division.downcase}-admins")
+      other_item = FactoryBot.create(:item, collection: other_collection)
+      FactoryBot.create(:identification, item: other_item, current: true, scientific_name: scientific_name)
+      prep = FactoryBot.create(:preparation, item: other_item, prep_type: "Skin", count: count)
+      [other_item, prep]
+    end
+
+    # Prosopite raises in the test environment when it sees an N+1 query.
+    def without_n_plus_one_queries
+      Prosopite.scan
+      yield
+    ensure
+      Prosopite.finish
+    end
+
+    it "lists them without a query per item" do
+      post checkout_add_path, params: { id: preparation.id }, headers: turbo
+      cart = Checkout.find_by!(user_id: nil)
+      first, = unavailable_item(division: "Birds", scientific_name: "Turdus migratorius", count: 0)
+      second, = unavailable_item(division: "Fishes", scientific_name: "Salmo trutta", count: 0)
+      cart.unavailables.create!(item: first, preparation_type: "Skin")
+      cart.unavailables.create!(item: second, preparation_type: "Skin")
+
+      without_n_plus_one_queries { get checkout_path }
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Temporarily Unavailable", "Birds", "Turdus migratorius", "Fishes", "Salmo trutta")
+    end
+
+    it "removes an entry once its preparation is available and in the cart, and keeps the others" do
+      post checkout_add_path, params: { id: preparation.id }, headers: turbo
+      cart = Checkout.find_by!(user_id: nil)
+      back, back_prep = unavailable_item(division: "Birds", scientific_name: "Turdus migratorius", count: 3)
+      still_out, = unavailable_item(division: "Fishes", scientific_name: "Salmo trutta", count: 0)
+      cart.requestables.create!(preparation: back_prep, item: back, count: 1, preparation_type: "Skin",
+                                item_name: back.name, collection: "Birds")
+      cart.unavailables.create!(item: back, preparation_type: "Skin")
+      cart.unavailables.create!(item: still_out, preparation_type: "Skin")
+
+      without_n_plus_one_queries { get checkout_path }
+
+      expect(cart.unavailables.reload.map(&:item)).to eq([still_out])
+    end
+  end
 end
