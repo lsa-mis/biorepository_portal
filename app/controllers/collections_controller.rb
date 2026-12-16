@@ -4,7 +4,6 @@ class CollectionsController < ApplicationController
   # The plain collection page is indexed; its filtered, sorted or paged variants are not.
   # (One declaration: a second before_action for the same method would replace this one.)
   before_action :noindex_page!, only: %i[ show search ], if: -> { action_name == "search" || listing_variant? }
-  before_action :limit_anonymous_page_depth, only: %i[ show search ]
 
   # GET /collections or /collections.json
   def index

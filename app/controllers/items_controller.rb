@@ -5,7 +5,6 @@ class ItemsController < ApplicationController
   skip_before_action :authenticate_user!, only: [ :show, :search, :quick_search, :export_to_csv ]
   before_action :set_item, only: [ :show ]
   before_action :noindex_page!, only: [ :search, :quick_search ]
-  before_action :limit_anonymous_page_depth, only: :search
   # A full export streams every item; anonymous visitors see a sign-in link instead.
   before_action -> { require_sign_in!("Please sign in to export items to CSV.") }, only: :export_to_csv
 

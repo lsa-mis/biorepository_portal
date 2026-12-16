@@ -1,7 +1,7 @@
 require "rails_helper"
 
-# Item 4 of the bot-traffic plan: the metrics page over all items is cached, anonymous
-# visitors can't page arbitrarily deep, and runaway queries are cancelled.
+# Item 4 of the bot-traffic plan: the metrics page over all items is cached and runaway
+# queries are cancelled. Paging is not limited: every visitor can see all results.
 RSpec.describe "Expensive pages", type: :request do
   let(:collection) { FactoryBot.create(:collection) }
   let!(:item) { FactoryBot.create(:item, collection: collection, country: "USA", decimal_latitude: 42.3, decimal_longitude: -83.7) }
@@ -75,33 +75,11 @@ RSpec.describe "Expensive pages", type: :request do
     end
   end
 
-  describe "page depth for anonymous visitors" do
-    let(:max) { ApplicationController::MAX_ANONYMOUS_PAGE }
+  it "lets anonymous visitors open any results page" do
+    [search_items_path, collection_path(collection), search_collection_path(collection)].each do |path|
+      get path, params: { page: 1000 }
 
-    it "allows pages up to the limit" do
-      get search_items_path, params: { page: max }
-      expect(response).not_to have_http_status(:forbidden)
-
-      get collection_path(collection), params: { page: max }
-      expect(response).not_to have_http_status(:forbidden)
-    end
-
-    it "asks to sign in beyond the limit" do
-      [search_items_path, collection_path(collection), search_collection_path(collection)].each do |path|
-        get path, params: { page: max + 1 }
-
-        expect(response).to have_http_status(:forbidden), "#{path} allowed page #{max + 1}"
-        expect(response.body).to include("Sign in to see more results")
-      end
-    end
-
-    it "does not limit signed-in users" do
-      allow(LdapLookup).to receive(:is_member_of_group?).and_return(false)
-      mock_login(FactoryBot.create(:user))
-
-      get search_items_path, params: { page: max + 1 }
-
-      expect(response).not_to have_http_status(:forbidden)
+      expect(response).to have_http_status(:ok), "#{path} refused page 1000"
     end
   end
 
