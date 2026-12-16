@@ -63,10 +63,16 @@ class Rack::Attack
     session.respond_to?(:[]) && session["warden.user.user.key"].present?
   end
 
-  # The client IP as Rails sees it (request.remote_ip): proxy headers are only trusted
-  # from trusted proxies. cloudflare-rails adds Cloudflare to those, when installed.
+  # The client IP, from a validated proxy chain (Rack's request.ip): the socket peer,
+  # unless that peer is a trusted proxy (local and private addresses, such as the web
+  # server in front of Puma); only then X-Forwarded-For, read from the right, skipping
+  # trusted proxies. cloudflare-rails extends this to trust one Cloudflare hop.
+  #
+  # Not Rails' request.remote_ip: it takes an address from X-Forwarded-For even when the
+  # peer is not a proxy, so a client connecting directly could send a new address with
+  # every request and get fresh counters.
   def self.client_ip(req)
-    (req.env["action_dispatch.remote_ip"] || req.ip).to_s
+    req.ip.to_s
   end
 
   ### Safelists (never blocked or throttled)

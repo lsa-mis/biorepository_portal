@@ -8,11 +8,13 @@ class ItemsController < ApplicationController
   # A full export streams every item; anonymous visitors see a sign-in link instead.
   before_action -> { require_sign_in!("Please sign in to export items to CSV.") }, only: :export_to_csv
 
-  # Exports need sign-in, and are also limited per IP. Behind Cloudflare this relies on cloudflare-rails for the real IP.
+  # Exports need sign-in, and are also limited per IP. The IP comes from request.ip, not
+  # rate_limit's default request.remote_ip, which a client can set with X-Forwarded-For
+  # (see Rack::Attack.client_ip). Behind Cloudflare, cloudflare-rails gives the real IP.
   EXPORT_LIMIT = 5
   EXPORT_LIMIT_WINDOW = 10.minutes
   rate_limit to: EXPORT_LIMIT, within: EXPORT_LIMIT_WINDOW, only: :export_to_csv, name: "export_to_csv",
-             with: :render_429
+             by: -> { request.ip }, with: :render_429
 
   # GET /items/1 or /items/1.json
   def show

@@ -91,6 +91,32 @@ RSpec.describe "Rack::Attack request limits", type: :request do
     expect(Rack::Attack::Limits.search_path?("/items/42")).to be(false)
   end
 
+  it "ignores X-Forwarded-For from a client that connects directly" do
+    (search_limit + 1).times do |n|
+      search(ip: "203.0.113.10", headers: browser.merge("X-Forwarded-For" => "198.51.100.#{n + 1}"))
+    end
+
+    expect(response).to have_http_status(:too_many_requests)
+  end
+
+  it "uses X-Forwarded-For from the web server in front of Puma" do
+    (search_limit + 1).times do |n|
+      search(ip: "127.0.0.1", headers: browser.merge("X-Forwarded-For" => "198.51.100.#{n + 1}"))
+    end
+    expect(response).not_to have_http_status(:too_many_requests) # four visitors
+
+    (search_limit + 1).times { search(ip: "127.0.0.1", headers: browser.merge("X-Forwarded-For" => "198.51.100.200")) }
+    expect(response).to have_http_status(:too_many_requests)
+  end
+
+  it "skips forged addresses to the left of the proxy that added the visitor" do
+    (search_limit + 1).times do |n|
+      search(ip: "127.0.0.1", headers: browser.merge("X-Forwarded-For" => "198.51.100.#{n + 1}, 203.0.113.50"))
+    end
+
+    expect(response).to have_http_status(:too_many_requests) # all from 203.0.113.50
+  end
+
   it "counts each IP separately" do
     (search_limit + 1).times { search(ip: "203.0.113.10") }
     expect(response).to have_http_status(:too_many_requests)

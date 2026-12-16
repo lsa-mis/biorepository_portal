@@ -109,6 +109,15 @@ RSpec.describe "Bot traffic hardening", type: :request do
       expect(response.body).to include("Please wait a few minutes and try again.")
     end
 
+    it "ignores X-Forwarded-For from a client that connects directly" do
+      ItemsController::EXPORT_LIMIT.times do |n|
+        get export_to_csv_path(format: :csv), headers: { "X-Forwarded-For" => "198.51.100.#{n + 1}" }, env: { "REMOTE_ADDR" => "203.0.113.10" }
+      end
+
+      get export_to_csv_path(format: :csv), headers: { "X-Forwarded-For" => "198.51.100.99" }, env: { "REMOTE_ADDR" => "203.0.113.10" }
+      expect(response).to have_http_status(:too_many_requests)
+    end
+
     it "counts each IP separately" do
       ItemsController::EXPORT_LIMIT.times { get export_to_csv_path(format: :csv), env: { "REMOTE_ADDR" => "198.51.100.1" } }
 
