@@ -67,15 +67,22 @@
               <%= select_tag :per, options_for_select([25, 50, 100, 150, 200], params[:per]), "data-action": "search#submit" %>
             </div>
             <div class="mt-4">
-              <%= link_to metrics_path(request.parameters.slice(:q)), class: "text-nowrap link_to", data: { turbo: false } do %>
+              <%= link_to metrics_path(request.parameters.slice(:q)), rel: "nofollow", class: "text-nowrap link_to", data: { turbo: false } do %>
                 <i class="bi bi-bar-chart"></i>
                 Metrics
               <% end %>
             </div>
             <div class="mt-4">
-              <%= link_to export_to_csv_path(request.parameters.slice(:q).merge(format: 'csv')), class: "text-nowrap link_to", data: { turbo: false } do %>
-                <i class="bi bi-download"></i>
-                Export to CSV
+              <% if user_signed_in? %>
+                <%= link_to export_to_csv_path(request.parameters.slice(:q).merge(format: 'csv')), rel: "nofollow", class: "text-nowrap link_to", data: { turbo: false } do %>
+                  <i class="bi bi-download"></i>
+                  Export to CSV
+                <% end %>
+              <% else %>
+                <%= link_to new_user_session_path, rel: "nofollow", class: "text-nowrap link_to", data: { turbo: false } do %>
+                  <i class="bi bi-download"></i>
+                  Sign in to export to CSV
+                <% end %>
               <% end %>
             </div>
           </div>

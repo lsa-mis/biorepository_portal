@@ -27,6 +27,13 @@ RSpec.describe Collection, type: :request do
       expect(flash[:notice]).to eq("Import finished successfully.")
     end
 
+    it "clears the cached metrics reports, which the import changed" do
+      login_with_groups(super_admin: true, admin: false)
+      expect(MetricsCache).to receive(:clear)
+
+      post import_collections_path, params: { collection_id: collection.id, files: [upload] }
+    end
+
     it 'does not run the import for a collection admin' do
       login_with_groups(super_admin: false, admin: true)
       expect(ItemImportService).not_to receive(:new)

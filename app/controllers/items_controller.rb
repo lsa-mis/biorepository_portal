@@ -4,13 +4,17 @@ class ItemsController < ApplicationController
   include BotDetection
   skip_before_action :authenticate_user!, only: [ :show, :search, :quick_search, :export_to_csv ]
   before_action :set_item, only: [ :show ]
+  before_action :noindex_page!, only: [ :search, :quick_search ]
+  # A full export streams every item; anonymous visitors see a sign-in link instead.
+  before_action -> { require_sign_in!("Please sign in to export items to CSV.") }, only: :export_to_csv
 
-  # A full export streams every item, so it is the most expensive public page.
-  # Limited per IP; behind Cloudflare this relies on cloudflare-rails for the real IP.
+  # Exports need sign-in, and are also limited per IP. The IP comes from request.ip, not
+  # rate_limit's default request.remote_ip, which a client can set with X-Forwarded-For
+  # (see Rack::Attack.client_ip). Behind Cloudflare, cloudflare-rails gives the real IP.
   EXPORT_LIMIT = 5
   EXPORT_LIMIT_WINDOW = 10.minutes
   rate_limit to: EXPORT_LIMIT, within: EXPORT_LIMIT_WINDOW, only: :export_to_csv, name: "export_to_csv",
-             with: :render_429
+             by: -> { request.ip }, with: :render_429
 
   # GET /items/1 or /items/1.json
   def show
@@ -157,6 +161,16 @@ class ItemsController < ApplicationController
         :georeferenced_date, :geodetic_datum, :georeference_protocol, :archived, :collection_id)
     end
 
+    # Quick search hands its query to this page through the session and redirects to a bare
+    # /items/search, which signing in would return to without the query. Remember the
+    # quick-search URL instead: opening it runs the same search again.
+    def remember_quick_search_location
+      return unless storable_return_location?
+
+      location = quick_search_items_path(q: session[:quick_search_q].to_h)
+      store_location_for(:user, location) if location.length <= MAX_RETURN_LOCATION_LENGTH
+    end
+
     def transform_quick_search_params
       @quick_search_param = extract_quick_search_param
       return unless @quick_search_param.present?
@@ -260,6 +274,7 @@ class ItemsController < ApplicationController
       @sort = sanitize_sort_parameter(params[:sort])
       
       if session[:quick_search_q].present?
+        remember_quick_search_location
         @q = Item.ransack(session[:quick_search_q])
         transform_quick_search_params
         session.delete(:quick_search_q)
@@ -320,8 +335,8 @@ class ItemsController < ApplicationController
       
       # Count only distinct item IDs to avoid PostgreSQL count inflation from joins
       @total_items = filtered_items.count('items.id')
-      collection_ids = filtered_items.reorder('').pluck('items.collection_id')
-      @collections = Collection.where(id: collection_ids).pluck(:division).uniq.join(', ')
+      # A subquery, so Postgres returns only the few matching collections, not a row per item
+      @collections = Collection.where(id: filtered_items.unscope(:select, :order).select('items.collection_id')).pluck(:division).uniq.join(', ')
       
       # Paginated items with includes for efficiency
       @items = filtered_items.includes(:collection, :current_identification, :preparations).page(params[:page]).per(params[:per].presence || Kaminari.config.default_per_page)

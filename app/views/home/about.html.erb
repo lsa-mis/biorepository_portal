@@ -49,7 +49,7 @@
 
       <!-- Sign In / Out -->
       <div class="d-flex flex-column flex-md-row gap-2 w-100 mt-4 justify-content-center align-items-center">
-        <%= link_to "Advanced Search", search_items_path,
+        <%= link_to "Advanced Search", search_items_path, rel: "nofollow",
               class: "btn btn-outline-secondary btn-sm px-3 py-2" %>
         <% if current_user %>
           <%= button_to destroy_user_session_path,

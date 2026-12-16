@@ -90,6 +90,8 @@ RSpec.describe "Bot traffic hardening", type: :request do
     # The test environment uses a null cache store, which never counts. Back the
     # controller's store with a real in-memory one for this example.
     before do
+      allow(LdapLookup).to receive(:is_member_of_group?).and_return(false)
+      mock_login(FactoryBot.create(:user))
       memory = ActiveSupport::Cache::MemoryStore.new
       allow(ItemsController.cache_store).to receive(:increment) { |*args, **opts| memory.increment(*args, **opts) }
     end
@@ -105,6 +107,15 @@ RSpec.describe "Bot traffic hardening", type: :request do
       expect(response.body).to include("Too many downloads")
       expect(response.media_type).to eq("text/html")
       expect(response.body).to include("Please wait a few minutes and try again.")
+    end
+
+    it "ignores X-Forwarded-For from a client that connects directly" do
+      ItemsController::EXPORT_LIMIT.times do |n|
+        get export_to_csv_path(format: :csv), headers: { "X-Forwarded-For" => "198.51.100.#{n + 1}" }, env: { "REMOTE_ADDR" => "203.0.113.10" }
+      end
+
+      get export_to_csv_path(format: :csv), headers: { "X-Forwarded-For" => "198.51.100.99" }, env: { "REMOTE_ADDR" => "203.0.113.10" }
+      expect(response).to have_http_status(:too_many_requests)
     end
 
     it "counts each IP separately" do

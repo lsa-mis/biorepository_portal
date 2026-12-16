@@ -1,7 +1,7 @@
 <%# Search details shown above a report: a link back to the search, the selected filters and the number of items %>
 <%# Locals: note (optional, text shown after the number of items) %>
 <% if @search_query %>
-  <%= link_to search_items_path(q: @search_query), class: "link_to d-inline-block mb-3" do %>
+  <%= link_to search_items_path(q: @search_query), rel: "nofollow", class: "link_to d-inline-block mb-3" do %>
     <i class="bi bi-arrow-left"></i>
     Back to Search Results
   <% end %>
