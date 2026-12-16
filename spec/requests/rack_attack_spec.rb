@@ -36,6 +36,34 @@ RSpec.describe "Rack::Attack request limits", type: :request do
     expect(response.body).to include("Too many requests")
   end
 
+  it "shows the message inside the Turbo Frame that asked for the results" do
+    search_limit.times { search }
+    search(headers: browser.merge("Turbo-Frame" => "items_result_list"))
+
+    expect(response).to have_http_status(:too_many_requests)
+    frame = Nokogiri::HTML(response.body).at_css("turbo-frame#items_result_list")
+    expect(frame).to be_present
+    expect(frame.text).to include("Too many requests", "Please wait a minute")
+    expect(frame.at_css("a[data-turbo-frame='_top']")["href"]).to eq(new_user_session_path)
+  end
+
+  it "escapes the frame id it echoes" do
+    search_limit.times { search }
+    search(headers: browser.merge("Turbo-Frame" => %("><script>alert(1)</script>)))
+
+    expect(response.body).not_to include("<script>")
+    expect(response.body).to include("&quot;&gt;&lt;script&gt;")
+  end
+
+  it "says how long to wait for the overall limit" do
+    request_limit.times { get faqs_path, headers: browser, env: { "REMOTE_ADDR" => "203.0.113.10" } }
+    get faqs_path, headers: browser, env: { "REMOTE_ADDR" => "203.0.113.10" }
+
+    expect(response).to have_http_status(:too_many_requests)
+    expect(response.body).to include("Please wait 5 minutes")
+    expect(response.body).not_to include("<turbo-frame")
+  end
+
   it "applies the search limit to every search page" do
     collection = FactoryBot.create(:collection)
     paths = [items_path, quick_search_items_path, collection_path(collection), metrics_path]

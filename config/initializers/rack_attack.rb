@@ -91,15 +91,27 @@ class Rack::Attack
 
   ### Responses
 
+  # Pagination and filters load their results into a Turbo Frame. Turbo shows only the
+  # frame with the requested id from a response ("Content missing" when there is none),
+  # so the message is wrapped in that frame. The header comes from the client: escaped.
   self.throttled_responder = lambda do |request|
     match = request.env["rack.attack.match_data"] || {}
     retry_after = (match[:period] || 60).to_i
+    wait = retry_after < 120 ? "a minute" : "#{retry_after / 60} minutes"
+    sign_in = Rails.application.routes.url_helpers.new_user_session_path
+    message = <<~HTML
+      <div class="alert alert-warning" role="alert">
+        <h2 class="h5">Too many requests</h2>
+        <p class="mb-0">You have made too many requests in a short time. Please wait #{wait} and try again.
+        <a href="#{sign_in}" data-turbo-frame="_top">Signed-in users</a> are not limited.</p>
+      </div>
+    HTML
+    frame = request.get_header("HTTP_TURBO_FRAME").to_s
+    message = %(<turbo-frame id="#{ERB::Util.html_escape(frame)}">#{message}</turbo-frame>) if frame.present?
     body = <<~HTML
       <!DOCTYPE html>
       <html lang="en"><head><meta charset="utf-8"><title>Too many requests</title></head>
-      <body><h1>Too many requests</h1>
-      <p>You have made too many requests in a short time. Please wait a minute and try again.
-      Signed-in users are not limited.</p></body></html>
+      <body>#{message}</body></html>
     HTML
     [429, { "content-type" => "text/html; charset=utf-8", "retry-after" => retry_after.to_s }, [body]]
   end
