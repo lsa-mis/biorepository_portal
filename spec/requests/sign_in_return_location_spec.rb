@@ -17,6 +17,24 @@ RSpec.describe "Return location after sign-in", type: :request do
     expect(CGI.unescape(response.location)).to end_with("/items/search?q[country_cont]=USA")
   end
 
+  it "returns to quick search results with their query" do
+    match = FactoryBot.create(:item, collection: collection, country: "Testland")
+    other = FactoryBot.create(:item, collection: collection, country: "USA")
+    quick = "country_case_insensitive_or_state_province_case_insensitive_or_identifications_scientific_name_or_identifications_vernacular_name_cont"
+
+    post quick_search_items_path, params: { q: { quick => "testland" } }
+    follow_redirect!
+    expect(response.body).to include(match.catalog_number)
+
+    mock_login(user)
+
+    expect(CGI.unescape(response.location)).to end_with("/items/quick_search?q[#{quick}]=testland")
+    follow_redirect! # quick search
+    follow_redirect! # its results
+    expect(response.body).to include(match.catalog_number)
+    expect(response.body).not_to include(other.catalog_number)
+  end
+
   it "returns to a page that asked for sign-in" do
     get profile_path
     expect(response).to redirect_to(new_user_session_path)

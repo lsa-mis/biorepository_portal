@@ -159,6 +159,16 @@ class ItemsController < ApplicationController
         :georeferenced_date, :geodetic_datum, :georeference_protocol, :archived, :collection_id)
     end
 
+    # Quick search hands its query to this page through the session and redirects to a bare
+    # /items/search, which signing in would return to without the query. Remember the
+    # quick-search URL instead: opening it runs the same search again.
+    def remember_quick_search_location
+      return unless storable_return_location?
+
+      location = quick_search_items_path(q: session[:quick_search_q].to_h)
+      store_location_for(:user, location) if location.length <= MAX_RETURN_LOCATION_LENGTH
+    end
+
     def transform_quick_search_params
       @quick_search_param = extract_quick_search_param
       return unless @quick_search_param.present?
@@ -262,6 +272,7 @@ class ItemsController < ApplicationController
       @sort = sanitize_sort_parameter(params[:sort])
       
       if session[:quick_search_q].present?
+        remember_quick_search_location
         @q = Item.ransack(session[:quick_search_q])
         transform_quick_search_params
         session.delete(:quick_search_q)
