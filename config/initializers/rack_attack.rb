@@ -45,8 +45,11 @@ class Rack::Attack
     def search_limit = Integer(ENV.fetch("RACK_ATTACK_SEARCH_LIMIT", 30))
     def request_limit = Integer(ENV.fetch("RACK_ATTACK_REQUEST_LIMIT", 300))
 
+    # Routes accept a format suffix (/items/search.html, /metrics.json), so it is
+    # removed first; otherwise appending one would escape the search limit.
     def search_path?(path)
-      SEARCH_PATHS.any? { |pattern| pattern.match?(path) }
+      normalized_path = path.sub(%r{\.[^/.]+/?\z}, "")
+      SEARCH_PATHS.any? { |pattern| pattern.match?(normalized_path) }
     end
   end
 

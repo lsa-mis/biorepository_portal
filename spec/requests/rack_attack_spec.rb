@@ -45,6 +45,24 @@ RSpec.describe "Rack::Attack request limits", type: :request do
     expect(response).to have_http_status(:too_many_requests) # 4 search requests, limit 3
   end
 
+  it "applies the search limit when a format suffix is appended" do
+    collection = FactoryBot.create(:collection)
+    paths = ["/items/search.html", "/collections/#{collection.id}/search.html", "/metrics.html", "/collections/#{collection.id}.json"]
+
+    paths.each { |path| get path, headers: browser, env: { "REMOTE_ADDR" => "203.0.113.10" } }
+
+    expect(response).to have_http_status(:too_many_requests) # 4 search requests, limit 3
+  end
+
+  it "recognizes search paths with and without a format suffix" do
+    expect(Rack::Attack::Limits.search_path?("/items/search.html")).to be(true)
+    expect(Rack::Attack::Limits.search_path?("/items/quick_search.json/")).to be(true)
+    expect(Rack::Attack::Limits.search_path?("/collections/1.html")).to be(true)
+    expect(Rack::Attack::Limits.search_path?("/metrics/map.json")).to be(true)
+    expect(Rack::Attack::Limits.search_path?("/faqs.html")).to be(false)
+    expect(Rack::Attack::Limits.search_path?("/items/42")).to be(false)
+  end
+
   it "counts each IP separately" do
     (search_limit + 1).times { search(ip: "203.0.113.10") }
     expect(response).to have_http_status(:too_many_requests)
