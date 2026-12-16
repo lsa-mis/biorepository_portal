@@ -286,7 +286,7 @@ end
   # Remember the page a signed-out visitor is on, so signing in returns there.
   # Pages that need sign-in are remembered by Devise itself when it redirects to sign in.
   def store_return_location
-    if controller_name == "items" && action_name == "quick_search"
+    if controller_name == "items" && (action_name == "quick_search" || action_name == "export_to_csv")
       session.delete("user_return_to")
     else
       store_location_for(:user, request.fullpath)
@@ -294,10 +294,14 @@ end
   end
 
   # Full pages only: not JSON, CSV, Turbo Stream or Turbo Frame requests, nor the sign-in pages.
+  # Exclude CSV exports from return-page tracking regardless of format: /export_to_csv without
+  # .csv suffix has HTML format initially, so it would overwrite the remembered search page.
   # Very long search URLs are skipped, so they can't overflow the 4 KB session cookie.
   MAX_RETURN_LOCATION_LENGTH = 1500
 
   def storable_return_location?
+    return false if controller_name == "items" && action_name == "export_to_csv"
+    
     request.get? && request.format.html? && !request.xhr? && !turbo_frame_request? &&
       !devise_controller? && !user_signed_in? && request.fullpath.length <= MAX_RETURN_LOCATION_LENGTH
   end

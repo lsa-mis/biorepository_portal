@@ -157,6 +157,68 @@ RSpec.describe "Rack::Attack request limits", type: :request do
     expect(response).to have_http_status(:too_many_requests)
   end
 
+  describe "signing in" do
+    let(:ip) { { "REMOTE_ADDR" => "203.0.113.10" } }
+    let(:user) { FactoryBot.create(:user) }
+
+    before { allow(LdapLookup).to receive(:is_member_of_group?).and_return(false) }
+
+    def use_up_the_overall_limit
+      (request_limit + 1).times { get faqs_path, headers: browser, env: ip }
+      expect(response).to have_http_status(:too_many_requests)
+    end
+
+    # The SAML callback the way the browser sends it after U-M login (mock_login sends no User-Agent).
+    def finish_saml_login
+      OmniAuth.config.test_mode = true
+      OmniAuth.config.mock_auth[:saml] = OmniAuth::AuthHash.new(provider: "saml", uid: "123456",
+                                                                info: { email: user.email, name: user.display_name })
+      post user_saml_omniauth_callback_path, headers: browser, env: ip
+    end
+
+    it "still works after the overall limit, and then the visitor is not limited" do
+      use_up_the_overall_limit
+
+      get new_user_session_path, headers: browser, env: ip
+      expect(response).to have_http_status(:ok)
+
+      finish_saml_login
+      expect(response).to have_http_status(:redirect)
+
+      get faqs_path, headers: browser, env: ip
+      expect(response).to have_http_status(:ok)
+    end
+
+    it "has its own limit" do
+      allow(Rack::Attack::Limits).to receive(:auth_limit).and_return(2)
+
+      2.times do
+        get new_user_session_path, headers: browser, env: ip
+        expect(response).to have_http_status(:ok)
+      end
+      get new_user_session_path, headers: browser, env: ip
+      expect(response).to have_http_status(:too_many_requests)
+    end
+
+    it "does not count towards the overall limit" do
+      allow(Rack::Attack::Limits).to receive(:auth_limit).and_return(request_limit * 2)
+
+      request_limit.times { get new_user_session_path, headers: browser, env: ip }
+      get faqs_path, headers: browser, env: ip
+
+      expect(response).to have_http_status(:ok)
+    end
+
+    it "recognizes the sign-in paths only" do
+      %w[/users/sign_in /users/sign_in.html /users/auth/saml /users/auth/saml/callback //users/sign_in/].each do |path|
+        expect(Rack::Attack::Limits.auth_path?(path)).to be(true), path
+      end
+      %w[/users/sign_up /users/5/edit /users/auth/saml/spslo /items/search].each do |path|
+        expect(Rack::Attack::Limits.auth_path?(path)).to be(false), path
+      end
+    end
+  end
+
   it "never limits signed-in users" do
     allow(LdapLookup).to receive(:is_member_of_group?).and_return(false)
     # mock_login's callback request sends no User-Agent, so sign in with limits paused.
