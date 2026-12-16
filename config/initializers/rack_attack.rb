@@ -45,10 +45,13 @@ class Rack::Attack
     def search_limit = Integer(ENV.fetch("RACK_ATTACK_SEARCH_LIMIT", 30))
     def request_limit = Integer(ENV.fetch("RACK_ATTACK_REQUEST_LIMIT", 300))
 
-    # Routes accept a format suffix (/items/search.html, /metrics.json), so it is
-    # removed first; otherwise appending one would escape the search limit.
+    # The router accepts other spellings of the same route. Rack::Attack already passes
+    # the path through the router's normalizer (repeated and trailing slashes); the
+    # squeeze only keeps this method correct on its own. The format suffix
+    # (/items/search.html, /metrics.json) is not normalized by anything else: without
+    # removing it here, appending one would escape the search limit.
     def search_path?(path)
-      normalized_path = path.sub(%r{\.[^/.]+/?\z}, "")
+      normalized_path = path.squeeze("/").sub(%r{\.[^/.]+/?\z}, "")
       SEARCH_PATHS.any? { |pattern| pattern.match?(normalized_path) }
     end
   end

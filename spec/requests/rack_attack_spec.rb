@@ -82,6 +82,28 @@ RSpec.describe "Rack::Attack request limits", type: :request do
     expect(response).to have_http_status(:too_many_requests) # 4 search requests, limit 3
   end
 
+  it "applies the search limit when slashes are repeated" do
+    collection = FactoryBot.create(:collection)
+    paths = ["//items//search", "//metrics", "/collections//#{collection.id}", "//collections/#{collection.id}/search.html"]
+
+    # The test client (get) cleans up the URL. Puma passes the path on as sent, so the
+    # app is called directly with the raw path. Rack::Attack normalizes it before the
+    # throttles run; this guards that behaviour.
+    statuses = paths.map do |path|
+      env = Rack::MockRequest.env_for("/", "REMOTE_ADDR" => "203.0.113.10", "HTTP_USER_AGENT" => browser["User-Agent"])
+      env["PATH_INFO"] = path
+      Rails.application.call(env).first
+    end
+
+    expect(statuses).to eq([200, 200, 200, 429]) # 4 search requests, limit 3
+  end
+
+  it "recognizes search paths with repeated slashes" do
+    expect(Rack::Attack::Limits.search_path?("//items//search")).to be(true)
+    expect(Rack::Attack::Limits.search_path?("/collections//1//search.json")).to be(true)
+    expect(Rack::Attack::Limits.search_path?("//faqs")).to be(false)
+  end
+
   it "recognizes search paths with and without a format suffix" do
     expect(Rack::Attack::Limits.search_path?("/items/search.html")).to be(true)
     expect(Rack::Attack::Limits.search_path?("/items/quick_search.json/")).to be(true)
