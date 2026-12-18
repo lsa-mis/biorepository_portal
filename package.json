@@ -20,10 +20,12 @@
   "overrides": {
     "uuid": "^14.0.0",
     "simple-git": "^4.0.2",
-    "vitest": "^4.1.12"
+    "vitest": "^4.1.12",
+    "glob": "^14.0.6"
   },
   "resolutions": {
     "uuid": "^14.0.0",
-    "simple-git": "^4.0.2"
+    "simple-git": "^4.0.2",
+    "glob": "^14.0.6"
   }
 }
