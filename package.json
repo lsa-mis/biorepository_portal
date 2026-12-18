@@ -21,11 +21,13 @@
     "uuid": "^14.0.0",
     "simple-git": "^4.0.2",
     "vitest": "^4.1.12",
-    "glob": "^14.0.6"
+    "glob": "^14.0.6",
+    "unzipper": "^0.12.5"
   },
   "resolutions": {
     "uuid": "^14.0.0",
     "simple-git": "^4.0.2",
-    "glob": "^14.0.6"
+    "glob": "^14.0.6",
+    "unzipper": "^0.12.5"
   }
 }
